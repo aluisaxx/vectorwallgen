@@ -19,4 +19,5 @@ chmod +x install.sh
 ```
 
 ## Credits
-Co-authored-by: Gemini <gemini@google.com>
+
+Built in collaboration with Google Gemini. tbh ai made it completely
