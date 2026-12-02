@@ -1,11 +1,11 @@
 # VectorWallGen
 
-Procedural 5K/8K vector and live HTML5 wallpaper studio for Linux. Generates crisp, resolution-independent scientific simulations, cartographic maps, mathematical fractals, and animated browser wallpapers across **48 generative engines** and **24 curated color palettes**.
+Procedural 5K/8K vector and live HTML5 wallpaper studio for Linux. Generates crisp, resolution-independent scientific simulations, cartographic maps, mathematical fractals, and animated browser wallpapers across **51 generative engines** and **24 curated color palettes**.
 
 ## Features
 
-- **48 Generative Engines across 4 Categories:**
-  - **SCI (13):** Alpine hydrological erosion (with optional `.gpx` track overlay), A*-routed urban masterplans, Coriolis tectonic world atlases, Keplerian ephemerides with H-R diagrams, 2nm VLSI silicon dies, hadal bathymetry, O'Neill orbital rings, particle collider bubble chambers, Runions morphogenesis, RK4 N-body choreographies, involute tourbillon horology, P/S-wave seismology, and global subsea/LEO fiber networks.
+- **51 Generative Engines across 4 Categories:**
+  - **SCI (16):** Alpine hydrological erosion (with optional `.gpx` track overlay), classic NW 315° relief cartography (`topo_classic`), A*-routed urban masterplans, Coriolis tectonic world atlases, Keplerian ephemerides with H-R diagrams, 2nm VLSI silicon dies, hadal bathymetry, O'Neill orbital rings, particle collider bubble chambers, Runions morphogenesis, bioluminescent neural & mycelium networks (`biolume`), Chladni acoustic resonance with FFT harmonics (`cymatics`), RK4 N-body choreographies, involute tourbillon horology, P/S-wave seismology, and global subsea/LEO fiber networks.
   - **ART (20):** 2D Biot-Savart vortex dynamics, Clifford/De Jong strange attractors, Penrose P3 quasicrystals, Gray-Scott Turing reaction-diffusion, Lloyd Voronoi tessellations, curl-noise flow fields, Reynolds boids, stochastic L-systems, Bauhaus grids, Ukiyo-e woodblock waves, Vasarely Op-Art, Gothic stained-glass roses, Wilson mazes with BFS solver, multi-pendulum harmonographs, MHD coronal loops, alpine FBM ridges, Vogel phyllotaxis, Miura-ori origami, Snell optical caustics, and Huygens-Fresnel diffraction.
   - **3D / Artificial Life (5):** 3D Lorenz attractors, non-orientable Klein bottles, isometric geological cross-sections, diffusion-limited aggregation (DLA), and Lenia continuous cellular automata.
   - **PRO (10):** Escher isometric architecture, PSR B1919+21 stacked radio pulsar spectra, Islamic Girih star tessellations, order-6 Hilbert space-filling curves, Einstein gravitational lensing, banknote guilloche engraving, Julia set lemniscates, Metatron's Cube, axial turbofan compressors, and Zürich 1968 typographic brutalism.
@@ -42,7 +42,6 @@ chmod +x install.sh
 <img width="5120" height="2880" alt="carto-map-luna" src="https://github.com/user-attachments/assets/0a40a86b-0063-4eae-aeaf-eeb21e10e611" />
 <img width="5120" height="2880" alt="aetheria-ridge-sakura" src="https://github.com/user-attachments/assets/f4ee3188-ac26-4589-8229-eaf345235f08" />
 <img width="5120" height="2880" alt="aetheria-lsystem-sumie" src="https://github.com/user-attachments/assets/cb0960e3-a4ca-425a-be81-2d5475ca6d69" />
-
 
 
 ## Credits

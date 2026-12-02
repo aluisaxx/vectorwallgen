@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-SOL & LUNA × AETHERIA // VectorWallGen STUDIO v12.0 (5K + LIVE HTML5 + 48 ENGINES)
+SOL & LUNA × AETHERIA // VectorWallGen STUDIO v12.0 (5K + LIVE HTML5 + 51 ENGINES)
 GUI:  python3 ultimatum_studio.py [--lang pl|en]
 CLI:  python3 ultimatum_studio.py --cli [--lang pl|en]
 Auto: python3 ultimatum_studio.py --auto-wallpaper --type astro --mode auto
@@ -69,7 +69,7 @@ STRINGS = {
         "btn_load_preset": "\U0001F4C2 Wczytaj",
         "btn_smart_pair": "\u2726 Dobierz par\u0119",
         "btn_randomize": "\U0001F3B2 Losuj",
-        "sec_engine": "SILNIK SYMULACJI / SZTUKI (48)",
+        "sec_engine": "SILNIK SYMULACJI / SZTUKI (51)",
         "sec_palette": "PALETA KOLORYSTYCZNA (24 + W\u0141ASNA)",
         "sec_res_seed": "ROZDZIELCZO\u015a\u0106, MONITORY I ZIARNO",
         "sec_kaleido": "SYMETRIA, ATMOSFERA I SYGNATURA",
@@ -177,7 +177,7 @@ STRINGS = {
         "tip_compare": "Prze\u0142\u0105cza podgl\u0105d podzielony A/B mi\u0119dzy poprzednim a aktualnym renderem.",
         "tip_copy_clip": "Kopiuje wyeksportowany plik PNG bezpo\u015brednio do schowka (wl-copy / xclip).",
         "tip_split": "Dzieli szerok\u0105 panoram\u0119 na 2 lub 3 osobne pliki PNG dla wielu monitor\u00f3w.",
-        "cli_header": f"VectorWallGen // CLI GENERATOR v{APP_VERSION} (48 ENGINES)",
+        "cli_header": f"VectorWallGen // CLI GENERATOR v{APP_VERSION} (51 ENGINES)",
         "cli_prompt_engine": "Podaj nazw\u0119 silnika (np. map, astro, escher, pulsar) [Enter = map]: ",
         "cli_prompt_palette": "Podaj palet\u0119 (np. all, sol, luna, cyberpunk, all-24) [Enter = all]: ",
         "cli_prompt_width": "Szeroko\u015b\u0107 [Enter = 5120]: ",
@@ -202,7 +202,7 @@ STRINGS = {
         "btn_load_preset": "\U0001F4C2 Load",
         "btn_smart_pair": "\u2726 Smart Pair",
         "btn_randomize": "\U0001F3B2 Randomize",
-        "sec_engine": "SIMULATION / ART ENGINE (48)",
+        "sec_engine": "SIMULATION / ART ENGINE (51)",
         "sec_palette": "COLOR PALETTE (24 + CUSTOM)",
         "sec_res_seed": "RESOLUTION, MONITORS & SEED",
         "sec_kaleido": "SYMMETRY, ATMOSPHERE & SIGNATURE",
@@ -310,7 +310,7 @@ STRINGS = {
         "tip_compare": "Toggles A/B split-screen comparison between the previous and current render.",
         "tip_copy_clip": "Copies the exported PNG directly to your clipboard (wl-copy / xclip).",
         "tip_split": "Slices a wide panorama into 2 or 3 seamless monitor PNGs.",
-        "cli_header": f"VectorWallGen // CLI GENERATOR v{APP_VERSION} (48 ENGINES)",
+        "cli_header": f"VectorWallGen // CLI GENERATOR v{APP_VERSION} (51 ENGINES)",
         "cli_prompt_engine": "Engine name (e.g. map, astro, escher, pulsar) [Enter = map]: ",
         "cli_prompt_palette": "Palette (e.g. all, sol, luna, cyberpunk, all-24) [Enter = all]: ",
         "cli_prompt_width": "Width [Enter = 5120]: ",
@@ -2242,7 +2242,7 @@ def render_mode_abyss(W, H, seed, palette, out_svg):
             parts.append(f'  <text x="{vx_p+24*sc:.1f}" y="{vy_p+3*sc:.1f}" font-family="JetBrains Mono, monospace" font-size="{max(7,int(8.2*sc))}" fill="{palette["accent"]}">VENT-0{v_i+1} (384°C)</text>')
 
     parts.append('<g id="layer-contours">')
-    levels = [-1.14 + 0.026 * k for k in range(48)]
+    levels = [-1.14 + 0.026 * k for k in range(51)]
     for li, lv in enumerate(levels):
         chains = chain_segments(marching_squares(grid, W, H, lv))
         is_deep = lv < -0.75
@@ -2838,7 +2838,7 @@ def render_mode_chrono(W, H, seed, palette, out_svg):
 
     eot_x, eot_y = cx, cy + 42 * m_mod
     cam_pts = []
-    for k in range(48):
+    for k in range(51):
         a = (k / 48.0) * math.pi * 2
         rc = (14.0 + 4.5 * math.sin(2 * a) + 2.2 * math.cos(a)) * sc
         cam_pts.append(f"{eot_x + math.cos(a)*rc:.1f},{eot_y + math.sin(a)*rc:.1f}")
@@ -3075,6 +3075,303 @@ def render_mode_cybernet(W, H, seed, palette, out_svg):
 # ==============================================================================
 #  SERIA II (SILNIKI 14-33): FIZYKA OBLICZENIOWA I SZTUKA GENERATYWNA
 # ==============================================================================
+
+def render_mode_biolume(W, H, seed, palette, out_svg):
+    rng = random.Random(seed)
+    sc = min(W / 2560.0, H / 1440.0)
+    margin = int(64 * sc)
+
+    specimen_id = f"MYC-{generate_name(rng, 2)}"
+    parts = svg_header_and_frame(W, H, sc, margin, palette)
+    parts.append('<g id="sim-stage" clip-path="url(#mapBounds)">')
+
+    cells = [(rng.uniform(margin + 60 * sc, W - margin - 60 * sc),
+              rng.uniform(margin + 60 * sc, H - margin - 60 * sc)) for _ in range(42)]
+    for x1, y1 in cells:
+        neighbors = sorted(cells, key=lambda p: (p[0] - x1)**2 + (p[1] - y1)**2)[1:5]
+        for x2, y2 in neighbors:
+            mx, my = (x1 + x2) * 0.5, (y1 + y2) * 0.5
+            dx, dy = -(y2 - y1) * 0.35, (x2 - x1) * 0.35
+            parts.append(f'  <line x1="{mx-dx:.1f}" y1="{my-dy:.1f}" x2="{mx+dx:.1f}" y2="{my+dy:.1f}" stroke="{palette["contour_minor"]}" stroke-width="{0.7*sc:.2f}" opacity="0.28"/>')
+
+    synapses = []
+    pulses = []
+    depth_counts = [0] * 7
+
+    def grow_branch(x, y, angle, length, depth, thickness):
+        if depth <= 0 or not (margin + 30 * sc < x < W - margin - 30 * sc and margin + 30 * sc < y < H - margin - 30 * sc):
+            return
+        depth_counts[min(6, depth)] += 1
+        pts = [(x, y)]
+        cx_b, cy_b, cur_ang = x, y, angle
+        steps = 4
+        for _ in range(steps):
+            cur_ang += rng.uniform(-0.28, 0.28)
+            cx_b += math.cos(cur_ang) * (length / steps)
+            cy_b += math.sin(cur_ang) * (length / steps)
+            pts.append((cx_b, cy_b))
+
+        col = palette["accent"] if depth >= 5 else (palette["water"] if depth >= 3 else palette["secondary"])
+        op = min(0.88, 0.35 + depth * 0.08)
+        parts.append(f'  <path class="flow-stream" d="{catmull_rom_svg(pts)}" fill="none" stroke="{col}" stroke-width="{thickness:.2f}" stroke-linecap="round" opacity="{op:.2f}"/>')
+
+        if rng.random() < 0.35:
+            pulses.append(pts[len(pts) // 2])
+        if depth <= 2 or rng.random() < 0.22:
+            synapses.append((cx_b, cy_b, depth))
+
+        spread = rng.uniform(0.32, 0.58)
+        grow_branch(cx_b, cy_b, cur_ang - spread, length * rng.uniform(0.74, 0.86), depth - 1, thickness * 0.72)
+        grow_branch(cx_b, cy_b, cur_ang + spread, length * rng.uniform(0.74, 0.86), depth - 1, thickness * 0.72)
+        if depth >= 4 and rng.random() < 0.35:
+            grow_branch(cx_b, cy_b, cur_ang + rng.uniform(-0.15, 0.15), length * 0.68, depth - 2, thickness * 0.55)
+
+    for trunk_i in range(5):
+        tx = W * (0.22 + trunk_i * 0.14) + rng.uniform(-40, 40) * sc
+        ty = H * rng.uniform(0.35, 0.65)
+        parts.append(f'  <circle class="pulse-node" cx="{tx:.1f}" cy="{ty:.1f}" r="{14*sc:.1f}" fill="{palette["accent"]}" fill-opacity="0.22" stroke="{palette["accent"]}" stroke-width="{1.6*sc:.2f}"/>')
+        for b_dir in range(3):
+            ang0 = (b_dir / 3.0) * math.pi * 2 + rng.uniform(-0.3, 0.3)
+            grow_branch(tx, ty, ang0, 155 * sc, 6, 3.4 * sc)
+
+    for sx, sy, d_lvl in synapses[:160]:
+        r_syn = (2.2 + d_lvl * 0.6) * sc
+        parts.append(f'  <circle cx="{sx:.1f}" cy="{sy:.1f}" r="{r_syn:.1f}" fill="{palette["bg_center"]}" stroke="{palette["accent"]}" stroke-width="{1.1*sc:.2f}"/>')
+    for px_p, py_p in pulses[:90]:
+        parts.append(f'  <circle class="pulse-node" cx="{px_p:.1f}" cy="{py_p:.1f}" r="{3.2*sc:.1f}" fill="{palette["water"]}" opacity="0.85"/>')
+
+    for idx_s, (sx, sy, _) in enumerate([s for s in synapses if s[2] >= 3][:7], start=1):
+        if margin + 80 * sc < sx < W - margin - 220 * sc and margin + 130 * sc < sy < H - margin - 110 * sc:
+            parts.append(f'  <text x="{sx+10*sc:.1f}" y="{sy-3*sc:.1f}" font-family="JetBrains Mono, monospace" font-size="{max(8,int(9.5*sc))}" font-weight="700" fill="{palette["text"]}" opacity="0.84">◉ GANGLION-0{idx_s}</text>')
+            parts.append(f'  <text x="{sx+10*sc:.1f}" y="{sy+9*sc:.1f}" font-family="JetBrains Mono, monospace" font-size="{max(7,int(8.0*sc))}" fill="{palette["water"]}">FLUX {rng.randint(42,98)} Hz</text>')
+
+    parts.append("</g>")
+
+    pw, ph = int(345 * sc), int(106 * sc)
+    px0, py0 = margin + int(22 * sc), margin + int(22 * sc)
+    widget = build_hud_bars(
+        px0, py0, pw, ph, sc, palette, depth_counts[1:],
+        f"BRANCHING TOPOLOGY // {specimen_id}",
+        f"SYNAPSES: {len(synapses)} // ACTION PULSES: {len(pulses)}"
+    )
+
+    parts.extend(svg_footer_hud(
+        W, H, sc, margin, palette, seed, "BIOLUME-NET",
+        f"SPECIMEN // {specimen_id}  (5 GANGLIA)",
+        f"VORONOI MEMBRANES: 42  //  NODES: {len(synapses)}",
+        "MAGNIFICATION 400X", widget
+    ))
+    with open(out_svg, "w", encoding="utf-8") as fh:
+        fh.write("\n".join(parts))
+
+
+def render_mode_cymatics(W, H, seed, palette, out_svg):
+    rng = random.Random(seed)
+    sc = min(W / 2560.0, H / 1440.0)
+    margin = int(64 * sc)
+
+    nx = max(200, min(420, W // 9))
+    ny = max(140, min(300, H // 9))
+
+    n_mode = rng.randint(3, 8)
+    m_mode = rng.randint(4, 11)
+    k_mode = rng.randint(2, 6)
+    freq_hz = int(110 * (n_mode + m_mode) * 1.414)
+
+    def chladni(x, y):
+        u = (x - 0.5) * 2.0
+        v = (y - 0.5) * 2.0
+        w1 = math.cos(n_mode * math.pi * u) * math.cos(m_mode * math.pi * v)
+        w2 = math.cos(m_mode * math.pi * u) * math.cos(n_mode * math.pi * v)
+        w3 = 0.35 * math.sin(k_mode * math.pi * math.hypot(u, v))
+        return w1 - w2 + w3
+
+    grid = [[chladni(i / nx, j / ny) for i in range(nx + 1)] for j in range(ny + 1)]
+
+    parts = svg_header_and_frame(W, H, sc, margin, palette)
+    parts.append('<g id="sim-stage" clip-path="url(#mapBounds)">')
+
+    cx, cy = W * 0.50, H * 0.50
+    max_r = min(W, H) * 0.43
+    for r_i in range(1, 8):
+        parts.append(f'  <circle cx="{cx:.1f}" cy="{cy:.1f}" r="{max_r*(r_i/7.0):.1f}" fill="none" stroke="{palette["grid"]}" stroke-width="{0.75*sc:.2f}" stroke-dasharray="3,5" opacity="0.36"/>')
+
+    parts.append('<g id="layer-contours">')
+    levels = [-0.95 + 0.12 * k for k in range(17)]
+    for lv in levels:
+        is_nodal = abs(lv) < 0.05
+        chains = chain_segments(marching_squares(grid, W, H, lv))
+        d_chunks = [f"M {' L '.join(f'{p[0]:.1f},{p[1]:.1f}' for p in c)}" for c in chains]
+        if d_chunks:
+            col = palette["accent"] if is_nodal else (palette["water"] if lv > 0 else palette["contour_minor"])
+            sw = (2.1 if is_nodal else 0.85) * sc
+            op = "0.86" if is_nodal else "0.42"
+            parts.append(f'  <path d="{" ".join(d_chunks)}" fill="none" stroke="{col}" stroke-width="{sw:.2f}" opacity="{op}"/>')
+    parts.append('</g>')
+
+    for tr_i in range(4):
+        ang = (tr_i / 4.0) * math.pi * 2 + math.pi * 0.25
+        tx, ty = cx + math.cos(ang) * max_r * 0.55, cy + math.sin(ang) * max_r * 0.55
+        parts.append(f'  <circle class="pulse-node" cx="{tx:.1f}" cy="{ty:.1f}" r="{8*sc:.1f}" fill="{palette["bg_center"]}" stroke="{palette["accent"]}" stroke-width="{1.6*sc:.2f}"/>')
+        parts.append(f'  <text x="{tx+12*sc:.1f}" y="{ty+4*sc:.1f}" font-family="JetBrains Mono, monospace" font-size="{max(8,int(9.5*sc))}" font-weight="700" fill="{palette["text"]}">◈ PIEZO-0{tr_i+1}</text>')
+
+    parts.append("</g>")
+
+    harmonics = [abs(math.sin((h + 1) * n_mode * 0.7)) / (1 + h * 0.15) for h in range(16)]
+    pw, ph = int(345 * sc), int(106 * sc)
+    px0, py0 = margin + int(22 * sc), margin + int(22 * sc)
+    widget = build_hud_bars(
+        px0, py0, pw, ph, sc, palette, harmonics,
+        f"FFT HARMONICS // MODE ({n_mode},{m_mode})",
+        f"FUNDAMENTAL: {freq_hz} HZ // STANDING WAVE"
+    )
+
+    parts.extend(svg_footer_hud(
+        W, H, sc, margin, palette, seed, "CYMATICS-FFT",
+        f"CHLADNI RESONANCE // {freq_hz} HZ",
+        f"EIGENMODES N={n_mode}, M={m_mode}, K={k_mode}",
+        "ACOUSTIC PLATE 1:1", widget
+    ))
+    with open(out_svg, "w", encoding="utf-8") as fh:
+        fh.write("\n".join(parts))
+
+
+def render_mode_topo_classic(W, H, seed, palette, out_svg):
+    rng = random.Random(seed)
+    sc = min(W / 2560.0, H / 1440.0)
+    margin = int(64 * sc)
+
+    nx = max(220, min(500, W // 8))
+    ny = max(160, min(360, H // 8))
+
+    peaks = []
+    for idx in range(18):
+        is_major = idx < 8
+        peaks.append((
+            rng.uniform(0.09, 0.91), rng.uniform(0.11, 0.89),
+            rng.uniform(0.85, 1.42) if is_major else rng.uniform(0.42, 0.82),
+            rng.uniform(0.10, 0.19) if is_major else rng.uniform(0.05, 0.10),
+            rng.uniform(0.10, 0.18) if is_major else rng.uniform(0.05, 0.10),
+            rng.uniform(-1.2, 1.2),
+        ))
+    basins = [(rng.uniform(0.12, 0.88), rng.uniform(0.12, 0.88), rng.uniform(-0.62, -0.28),
+               rng.uniform(0.09, 0.17), rng.uniform(0.09, 0.16), rng.uniform(-1.2, 1.2)) for _ in range(7)]
+    features = peaks + basins
+    p1, p2, p3 = rng.uniform(0, 6.28), rng.uniform(0, 6.28), rng.uniform(0, 6.28)
+
+    def elev(x, y):
+        z = 0.0
+        for cx, cy, amp, sx, sy, rot in features:
+            dx, dy = x - cx, y - cy
+            cr, sr = math.cos(rot), math.sin(rot)
+            rx, ry = dx * cr - dy * sr, dx * sr + dy * cr
+            z += amp * math.exp(-0.5 * ((rx / sx) ** 2 + (ry / sy) ** 2))
+        z += 0.065 * math.sin(x * 14.0 + math.cos(y * 9.2 + p1) * 1.5)
+        z += 0.048 * math.cos(y * 12.0 - math.sin(x * 10.4 + p2) * 1.3)
+        z += 0.024 * math.sin((x * 1.35 - y) * 26.0 + p3)
+        z += 0.013 * math.cos((x + y * 1.45) * 44.0 + p1)
+        return z
+
+    grid = [[elev(i / nx, j / ny) for i in range(nx + 1)] for j in range(ny + 1)]
+    lat_d, lat_m, lat_s = rng.randint(45, 55), rng.randint(10, 59), rng.randint(10, 59)
+    lon_d, lon_m, lon_s = rng.randint(14, 24), rng.randint(10, 59), rng.randint(10, 59)
+    mag_decl = round(rng.uniform(3.1, 6.9), 2)
+
+    parts = svg_header_and_frame(W, H, sc, margin, palette)
+    parts.append('<g id="sim-stage" clip-path="url(#mapBounds)">')
+
+    sun_x, sun_y = -0.7071, -0.7071
+    shade_step = max(14, int(22 * sc))
+    for px in range(margin, W - margin, shade_step):
+        for py in range(margin, H - margin, shade_step):
+            u, v = px / W, py / H
+            gx = (elev(u + 0.003, v) - elev(u - 0.003, v)) / 0.006
+            gy = (elev(u, v + 0.003) - elev(u, v - 0.003)) / 0.006
+            dot = gx * sun_x + gy * sun_y
+            if dot < -0.35:
+                op = min(0.24, abs(dot + 0.35) * 0.055)
+                parts.append(f'<rect x="{px}" y="{py}" width="{shade_step}" height="{shade_step}" fill="{palette["contour_major"]}" opacity="{op:.2f}"/>')
+            elif dot > 0.45:
+                op = min(0.16, (dot - 0.45) * 0.04)
+                parts.append(f'<rect x="{px}" y="{py}" width="{shade_step}" height="{shade_step}" fill="{palette["bg_center"]}" opacity="{op:.2f}"/>')
+
+    river_paths = []
+    for r_i in range(14):
+        rx, ry = rng.uniform(0.15, 0.85), rng.uniform(0.15, 0.85)
+        if elev(rx, ry) < 0.38:
+            continue
+        r_pts = [(rx * W, ry * H)]
+        for _ in range(95):
+            gx = (elev(rx + 0.002, ry) - elev(rx - 0.002, ry)) / 0.004
+            gy = (elev(rx, ry + 0.002) - elev(rx, ry - 0.002)) / 0.004
+            mag = math.hypot(gx, gy)
+            if mag < 0.08 or elev(rx, ry) < -0.18:
+                break
+            meander = math.sin(len(r_pts) * 0.45 + r_i) * 0.25
+            dx = -(gx / mag) * math.cos(meander) + (gy / mag) * math.sin(meander)
+            dy = -(gy / mag) * math.cos(meander) - (gx / mag) * math.sin(meander)
+            rx += dx * 0.0055
+            ry += dy * 0.0055
+            if not (0.03 < rx < 0.97 and 0.03 < ry < 0.97):
+                break
+            r_pts.append((rx * W, ry * H))
+        if len(r_pts) > 14:
+            river_paths.append(r_pts)
+            sw_r = (1.1 + min(1.8, len(r_pts) / 45.0)) * sc
+            parts.append(f'  <path d="{catmull_rom_svg(r_pts[::2])}" fill="none" stroke="{palette["water"]}" stroke-width="{sw_r:.2f}" stroke-linecap="round" opacity="0.72"/>')
+
+    parts.append('<g id="layer-contours">')
+    levels = [-0.38 + 0.031 * k for k in range(60)]
+    for li, level in enumerate(levels):
+        segs = marching_squares(grid, W, H, level)
+        if not segs:
+            continue
+        chains = chain_segments(segs)
+        is_water = li in (3, 5, 7)
+        is_accent = li in (20, 31, 42, 52)
+        is_major = li % 5 == 0
+        if is_water:
+            stroke, sw, op, dash = palette["water"], 1.2 * sc, "0.62", f'stroke-dasharray="{5*sc:.1f},{3*sc:.1f}"'
+        elif is_accent:
+            stroke, sw, op, dash = palette["accent"], 1.55 * sc, "0.65", ""
+        elif is_major:
+            stroke, sw, op, dash = palette["contour_major"], 1.25 * sc, "0.58", ""
+        else:
+            stroke, sw, op, dash = palette["contour_minor"], 0.72 * sc, "0.30", ""
+        d_chunks = [f"M {' L '.join(f'{p[0]:.1f},{p[1]:.1f}' for p in c)}" for c in chains]
+        if d_chunks:
+            parts.append(f'  <path d="{" ".join(d_chunks)}" fill="none" stroke="{stroke}" stroke-width="{sw:.2f}" {dash} stroke-linecap="round" opacity="{op}"/>')
+    parts.append('</g></g>')
+
+    sorted_peaks = sorted(peaks[:12], key=lambda p: p[2], reverse=True)
+    for idx_p, (cx, cy, amp, *_) in enumerate(sorted_peaks[:10], start=1):
+        mx, my = int(cx * W), int(cy * H)
+        if not (margin + int(60 * sc) < mx < W - margin - int(220 * sc) and margin + int(130 * sc) < my < H - margin - int(110 * sc)):
+            continue
+        tri_r = 6.2 * sc
+        parts.append(f'<polygon points="{mx},{my-tri_r:.1f} {mx-tri_r*0.86:.1f},{my+tri_r*0.6:.1f} {mx+tri_r*0.86:.1f},{my+tri_r*0.6:.1f}" fill="none" stroke="{palette["accent"]}" stroke-width="{1.4*sc:.2f}"/>')
+        parts.append(f'<text x="{mx+int(11*sc)}" y="{my-int(2*sc)}" font-family="JetBrains Mono, monospace" font-size="{max(9,int(10.5*sc))}" font-weight="700" fill="{palette["text"]}" opacity="0.84">▲ PK-{idx_p:02d} // {int(720+elev(cx,cy)*660)}m</text>')
+
+    transect_vals = [max(0.05, elev(s / 40.0, 0.50) + 0.35) for s in range(41)]
+    pw, ph = int(345 * sc), int(106 * sc)
+    px0, py0 = margin + int(22 * sc), margin + int(22 * sc)
+    widget = build_hud_curve(
+        px0, py0, pw, ph, sc, palette,
+        [(transect_vals, palette["accent"], 1.45)],
+        "ELEVATION PROFILE // LAT 50.0% TRANSECT",
+        f"HILLSHADE NW315° // {len(river_paths)} STREAMS"
+    )
+
+    parts.extend(svg_footer_hud(
+        W, H, sc, margin, palette, seed, "TOPOGRAPHY-V2",
+        f"N {lat_d}°{lat_m}′{lat_s}″  //  E {lon_d}°{lon_m}′{lon_s}″",
+        f"MAG DECL +{mag_decl}°E  //  60 CONTOUR LAYERS",
+        "SCALE 1:25,000", widget
+    ))
+    with open(out_svg, "w", encoding="utf-8") as fh:
+        fh.write("\n".join(parts))
+
+
 def gen_vortex(W, H, seed, pal, out_svg):
     rng = random.Random(seed)
     c = CanvasComposer(W, H, seed, pal, "lab", "VORTEX-DYNAMICS // 2D BIOT-SAVART", "INCOMPRESSIBLE FLUID ADVECTION")
@@ -4939,7 +5236,7 @@ def copy_png_to_clipboard(png_path: str):
 
 
 # ==============================================================================
-#  PALETY KOLORYSTYCZNE (24 + CUSTOM), PRESETY I KATALOG SILNIKÓW (48)
+#  PALETY KOLORYSTYCZNE (24 + CUSTOM), PRESETY I KATALOG SILNIKÓW (51)
 # ==============================================================================
 def build_unified_palettes() -> dict:
     return {
@@ -5001,7 +5298,7 @@ def get_all_renderers(gpx_path: str = "") -> dict:
         "city": render_mode_city, "world": render_mode_world, "astro": render_mode_astro,
         "circuit": render_mode_circuit, "abyss": render_mode_abyss, "orbital": render_mode_orbital,
         "quantum": render_mode_quantum, "mycelium": render_mode_mycelium, "gravity": render_mode_gravity,
-        "chrono": render_mode_chrono, "seismo": render_mode_seismo, "cybernet": render_mode_cybernet,
+        "chrono": render_mode_chrono, "seismo": render_mode_seismo, "cybernet": render_mode_cybernet, "biolume": render_mode_biolume, "cymatics": render_mode_cymatics, "topo_classic": render_mode_topo_classic,
         "vortex": gen_vortex, "attractor": gen_attractor, "penrose": gen_penrose,
         "reaction": gen_reaction, "voronoi": gen_voronoi, "flowfield": gen_flowfield,
         "boids": gen_boids, "lsystem": gen_lsystem, "bauhaus": gen_bauhaus,
@@ -5030,6 +5327,9 @@ SMART_PAIRINGS = {
     "chrono": ("noir", "amber", "parchment"),
     "seismo": ("volcanic", "mars", "blueprint"),
     "cybernet": ("cyberpunk", "biolume", "phosphor"),
+    "biolume": ("biolume", "emerald", "lavender"),
+    "cymatics": ("phosphor", "blueprint", "noir"),
+    "topo_classic": ("sol", "parchment", "nordic"),
     "ukiyoe": ("sumie", "sakura", "sol"),
     "bauhaus": ("bauhaus", "monochrome", "sol"),
     "brutalism": ("monochrome", "bauhaus", "noir"),
@@ -5112,6 +5412,18 @@ ENGINES_CATALOG = [
      {"pl": "Globalna sie\u0107 podmorska i LEO", "en": "Global subsea & LEO network"},
      {"pl": "Wielkie ko\u0142a \u015bwiat\u0142owod\u00f3w, konstelacje Walker-Delta i telemetria BGP",
       "en": "Great-circle fibre trunks, Walker-Delta constellations and BGP telemetry"}),
+    ("biolume", "SCI",
+     {"pl": "Sieć neuronowa i grzybnia bioluminescencyjna", "en": "Bioluminescent neural & mycelium net"},
+     {"pl": "5 zwojów zwojowych, rekurencyjne aksony, synapsy i błony komórkowe Voronoi",
+      "en": "5 neural ganglia, recursive axons, synapses and Voronoi cellular membranes"}),
+    ("cymatics", "SCI",
+     {"pl": "Rezonans akustyczny Chladniego (FFT)", "en": "Chladni acoustic resonance (FFT)"},
+     {"pl": "Linie węzłowe fal stojących, przetworniki piezoelektryczne i widmo harmoniczne",
+      "en": "Standing-wave nodal lines, piezo transducers and harmonic FFT spectrum"}),
+    ("topo_classic", "SCI",
+     {"pl": "Kartografia klasyczna NW315° (v2.0)", "en": "Classic NW315° relief cartography (v2.0)"},
+     {"pl": "Hillshading NW 315°, meandrujące rzeki spływu gradientowego i profil LAT 50%",
+      "en": "NW 315° hillshading, gradient-descent meandering rivers and LAT 50% transect"}),
     ("vortex", "ART",
      {"pl": "2D Wirowo\u015b\u0107 Naviera-Stokesa", "en": "2D Navier-Stokes vorticity"},
      {"pl": "Pole wirowe Biota-Savarta i adwekcja cz\u0105stek metod\u0105 RK2",
@@ -6994,7 +7306,7 @@ class Studio2026GUI(tk.Tk):
         else:
             dirs = ensure_output_subdirs(opts["out_dir"])
             sci_modes = ("map", "city", "world", "astro", "circuit", "abyss", "orbital",
-                         "quantum", "mycelium", "gravity", "chrono", "seismo", "cybernet")
+                         "quantum", "mycelium", "gravity", "chrono", "seismo", "cybernet", "biolume", "cymatics", "topo_classic")
             if mode_type in sci_modes:
                 series_prefix = "carto"
             elif mode_type in ("lorenz3d", "klein3d", "iso3d", "dla", "lenia"):
@@ -7264,7 +7576,7 @@ def run_cli_mode(args):
         sys.exit(1)
 
     sci_modes = ("map", "city", "world", "astro", "circuit", "abyss", "orbital",
-                 "quantum", "mycelium", "gravity", "chrono", "seismo", "cybernet")
+                 "quantum", "mycelium", "gravity", "chrono", "seismo", "cybernet", "biolume", "cymatics", "topo_classic")
     if mode_type in sci_modes:
         series_prefix = "carto"
     elif mode_type in ("lorenz3d", "klein3d", "iso3d", "dla", "lenia"):
