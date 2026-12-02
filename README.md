@@ -1,17 +1,35 @@
-# VectorWallGen // STUDIO v12.0
+# VectorWallGen
 
-Procedural 5K/8K wallpaper studio for Linux — 48 SVG engines, 24 curated palettes + custom RGB builder, multi-monitor splitting, Wayland/X11 integration, systemd diurnal automation, and interactive HTML5 live scenes.
+Procedural 5K/8K vector and live HTML5 wallpaper studio for Linux. Generates crisp, resolution-independent scientific simulations, cartographic maps, mathematical fractals, and animated browser wallpapers across **48 generative engines** and **24 curated color palettes**.
 
-## What's New in v12.0
+## Features
 
-- **Modern 2026 Studio UI:** Segmented navigation tabs (*Studio*, *Composition*, *Automation*), vector rounded cards, hover tooltips, starred Favorites, 12 curated starter presets, and interactive A/B split-view comparison against previous renders.
-- **Wayland & X11 Wallpaper Engine:** Automatic detection and native wallpaper setting for GNOME, KDE Plasma (X11 & Wayland), Hyprland (`hyprctl hyprpaper`), Sway (`swww` / `swaybg`), and X11 (`feh`).
-- **Systemd Diurnal Daemon:** One-click installation/removal of `vectorwallgen-auto.timer` (`systemd --user`) to automatically shift palettes across the day (`sol` → `midsol` → `midluna` → `luna`).
-- **Multi-Monitor Span & Custom Signature:** Slice panoramic renders into 2× or 3× seamless monitor wallpapers and stamp your own studio signature into the HUD footer.
-- **Dynamic Auto-Fitting HUD:** Automatic bounding-box sizing for all telemetry widgets and corner labels at any resolution.
-- **CLI Diagnostics & Completions:** `--check`, `--version`, `man vectorwallgen`, and Bash/Zsh tab completion.
+- **48 Generative Engines across 4 Categories:**
+  - **SCI (13):** Alpine hydrological erosion (with optional `.gpx` track overlay), A*-routed urban masterplans, Coriolis tectonic world atlases, Keplerian ephemerides with H-R diagrams, 2nm VLSI silicon dies, hadal bathymetry, O'Neill orbital rings, particle collider bubble chambers, Runions morphogenesis, RK4 N-body choreographies, involute tourbillon horology, P/S-wave seismology, and global subsea/LEO fiber networks.
+  - **ART (20):** 2D Biot-Savart vortex dynamics, Clifford/De Jong strange attractors, Penrose P3 quasicrystals, Gray-Scott Turing reaction-diffusion, Lloyd Voronoi tessellations, curl-noise flow fields, Reynolds boids, stochastic L-systems, Bauhaus grids, Ukiyo-e woodblock waves, Vasarely Op-Art, Gothic stained-glass roses, Wilson mazes with BFS solver, multi-pendulum harmonographs, MHD coronal loops, alpine FBM ridges, Vogel phyllotaxis, Miura-ori origami, Snell optical caustics, and Huygens-Fresnel diffraction.
+  - **3D / Artificial Life (5):** 3D Lorenz attractors, non-orientable Klein bottles, isometric geological cross-sections, diffusion-limited aggregation (DLA), and Lenia continuous cellular automata.
+  - **PRO (10):** Escher isometric architecture, PSR B1919+21 stacked radio pulsar spectra, Islamic Girih star tessellations, order-6 Hilbert space-filling curves, Einstein gravitational lensing, banknote guilloche engraving, Julia set lemniscates, Metatron's Cube, axial turbofan compressors, and Zürich 1968 typographic brutalism.
+- **24 Curated Palettes + Custom 4-HEX Builder:** Includes diurnal themes (`SOL`, `MIDSOL`, `MIDLUNA`, `LUNA`), technical styles (`BLUEPRINT`, `PHOSPHOR`, `ECLIPSE`, `CYBERPUNK`), artistic paper stocks (`PARCHMENT`, `SUMI-E`, `NOIR`, `NORDIC`), smart engine-to-palette pairing, and a harmonic RGB color generator.
+- **Static 5K/8K PNGs, Source SVGs & Interactive HTML5 Live Wallpapers:**
+  - Export clean vector `.svg` files, high-DPI `.png` renders (up to 5K/8K and 9:16 mobile packs), or self-contained animated `.html` scenes.
+  - Live HTML5 wallpapers include an ambient astronomical clock, automatic solar day/night color grading, animation speed control, fullscreen toggle (`[F]`), HUD visibility toggle, and one-click SVG snapshot download (`[S]`).
+- **Composition & Post-Processing Tools:**
+  - Symmetry & tessellation modes: Mirror X, Mirror Y, Quad 4×, Rosette 6×, Octagon 8×, and Tile 2×2.
+  - Atmospheric lighting washes (`Neutral`, `Golden Hour`, `Nocturne`, `Aurora`, `Blueprint`), neon/CRT glow, analog film grain, vector stroke scaling, clean no-HUD canvas mode, and custom footer signatures.
+- **Multi-Monitor Span & Linux Desktop Integration:**
+  - Automatically slice panoramic renders into 2× or 3× seamless monitor wallpapers.
+  - Native wallpaper application for **GNOME**, **KDE Plasma** (X11 & Wayland), **Hyprland** (`swww` / `hyprpaper`), **Sway** (`swww` / `swaybg`), and **X11** (`feh`).
+  - Optional `systemd --user` hourly timer to automatically rotate wallpapers through the solar cycle (`SOL` → `MIDSOL` → `MIDLUNA` → `LUNA`).
+- **Bilingual Interface (PL / EN):** Instant live language switcher in the GUI and `--lang pl|en` CLI flag, plus Bash/Zsh tab completions and a `man` page.
 
-## Install & Quick Start
+## Requirements
+
+- Linux with Python 3.8+
+- `tkinter` (`python3-tk` / `tk`) for the desktop GUI
+- `rsvg-convert` (`librsvg2-bin` / `librsvg`) for rasterizing SVG to PNG
+- **Optional acceleration:** `numpy` and `Pillow` (automatically used when available for faster PDE/grid math and Lanczos preview scaling; falls back cleanly to the Python standard library)
+
+## Installation
 
 ```bash
 chmod +x install.sh
