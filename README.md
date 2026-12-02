@@ -18,4 +18,4 @@ chmod +x install.sh
 ./install.sh
 
 ## Credits
-Co-authored-by Gemini
+Co-authored-by: Gemini <gemini@google.com>
