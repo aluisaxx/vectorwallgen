@@ -36,6 +36,15 @@ chmod +x install.sh
 ./install.sh
 ```
 
+## Wallpapers
+
+<img width="5120" height="2880" alt="carto-astro-cyberpunk" src="https://github.com/user-attachments/assets/bad8feb2-5449-418d-b3da-fd12a393e156" />
+<img width="5120" height="2880" alt="carto-map-luna" src="https://github.com/user-attachments/assets/0a40a86b-0063-4eae-aeaf-eeb21e10e611" />
+<img width="5120" height="2880" alt="aetheria-ridge-sakura" src="https://github.com/user-attachments/assets/f4ee3188-ac26-4589-8229-eaf345235f08" />
+<img width="5120" height="2880" alt="aetheria-lsystem-sumie" src="https://github.com/user-attachments/assets/cb0960e3-a4ca-425a-be81-2d5475ca6d69" />
+
+
+
 ## Credits
 
 Built in collaboration with Google Gemini. tbh ai made it completely
