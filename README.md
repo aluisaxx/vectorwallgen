@@ -16,6 +16,7 @@ Procedural 5K/8K wallpaper studio for Linux — 48 SVG engines, 24 curated palet
 ```bash
 chmod +x install.sh
 ./install.sh
+```
 
 ## Credits
 Co-authored-by: Gemini <gemini@google.com>
