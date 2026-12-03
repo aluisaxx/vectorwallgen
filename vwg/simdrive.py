@@ -691,15 +691,37 @@ def drive_svg(svg_path: str, engine: str, seed: int, strength: float = 0.6) -> d
     span = _find_group(svg, "sim-stage")
     if not span:
         return {"mode": mode, "points": 0, "skipped": True}
+    W, H = svg_size(svg)
+    flow = simulate_flowmap(W, H, seed, mode, strength * gain)
+    svg, points = drive_svg_text(svg, flow, span=span, size=(W, H))
+    write_svg(svg_path, svg)
+    return {"mode": mode, "points": points, "skipped": False}
+
+
+def svg_size(svg):
     mw = re.search(r'<svg\b[^>]*\bwidth="([\d.]+)"[^>]*\bheight="([\d.]+)"', svg)
-    W, H = (float(mw.group(1)), float(mw.group(2))) if mw else (1920.0, 1080.0)
-    gw, gh, cell, dx, dy = simulate_flowmap(W, H, seed, mode, strength * gain)
+    return (float(mw.group(1)), float(mw.group(2))) if mw else (1920.0, 1080.0)
+
+
+def drive_svg_text(svg, flow, span=None, size=None):
+    """Move the geometry of ``<g id="sim-stage">`` in ``svg`` by a flow map.
+
+    ``flow`` is ``(gw, gh, cell, dx, dy)`` as returned by :func:`simulate_flowmap` (dx/dy may be
+    nested lists or 2D numpy arrays). Returns ``(new_svg, points_moved)``.
+    """
+    if span is None:
+        from .postprocess import _find_group
+        span = _find_group(svg, "sim-stage")
+        if not span:
+            return svg, 0
+    W, H = size or svg_size(svg)
+    gw, gh, cell, dx, dy = flow
+    if hasattr(dx, "tolist"):
+        dx, dy = dx.tolist(), dy.tolist()
     inner = svg[span[1]:span[2]]
     sc = min(W, H) / 1080.0
     # densify finer on light scenes, coarser on very heavy ones (keeps files and rsvg fast)
     seg = 9.0 * sc * max(1.0, (len(inner) / 2.5e6) ** 0.5)
     drv = _Driver(gw, gh, cell, dx, dy, seg)
     new_inner = _drive_stage(inner, drv, W, H)
-    svg = svg[:span[1]] + new_inner + svg[span[2]:]
-    write_svg(svg_path, svg)
-    return {"mode": mode, "points": drv.points, "skipped": False}
+    return svg[:span[1]] + new_inner + svg[span[2]:], drv.points

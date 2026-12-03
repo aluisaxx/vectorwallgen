@@ -31,6 +31,7 @@ from .catalog import ENGINES_CATALOG, series_prefix
 from .composer import xml_text
 from .render_worker import render_job, get_pool, warm_up_pool, shutdown_pool
 from .simdrive import SIM_DRIVE_DEFAULT, sim_mode_for
+from .livewall import live_size, live_status, render_live_loop, start_live_wallpaper, stop_live_wallpaper
 from .system_io import (read_png_preset, write_png_preset, ensure_output_subdirs, resolve_output_suffix,
                         install_systemd_diurnal_timer, remove_systemd_diurnal_timer, is_systemd_timer_active, set_linux_wallpaper,
                         copy_png_to_clipboard)
@@ -1481,6 +1482,89 @@ class Studio2026GUI(tk.Tk):
         except Exception as exc:
             self._log(tr("log_set_wall_err", exc=exc))
 
+    # ================================================================== live animated wallpaper
+    @property
+    def _live_playing(self):
+        st = getattr(self, "_live_state", None)
+        if st is None:
+            try:
+                st = self._live_state = bool(live_status())
+            except Exception:
+                st = self._live_state = False
+        return st
+
+    def _toggle_live_wallpaper(self):
+        """Stop the playing live wallpaper, or render the current settings as a loop and play it."""
+        if self._live_playing:
+            stop_live_wallpaper()
+            self._live_state = False
+            self._toast(tr("toast_live_off"), "info")
+            self._refresh_actions()
+            return
+        if self.is_busy:
+            return
+        try:
+            width, height, seed = int(self.width_var.get()), int(self.height_var.get()), int(self.seed_var.get())
+            if width <= 0 or height <= 0 or seed <= 0:
+                raise ValueError
+        except ValueError:
+            messagebox.showerror(tr("err_bad_dims_title"), tr("err_bad_dims_msg"))
+            return
+        self._save_app_state()
+        self._exit_variations(redraw=False)
+        name, palette = next(iter(self._selected_palettes().items()))
+        palette = dict(palette)
+        signature = self.sig_var.get().strip()
+        if signature:
+            palette["label"] = f"{xml_text(signature)} // {palette['name']}"
+        lw, lh = live_size(width, height)
+        mode_type = self.selected_engine
+        job = {"mode_type": mode_type, "gpx": self.gpx_file_path, "seed": seed, "width": lw, "height": lh,
+               "palette": palette, "fx": self._collect_fx()}
+        dirs = ensure_output_subdirs(os.path.expanduser(self.out_var.get().strip()))
+        video = os.path.join(dirs["base"], "live", f"{series_prefix(mode_type)}-{mode_type}-{name}-{seed}.mp4")
+        self.is_busy = True
+        self._busy_t0 = time.perf_counter()
+        for b in (self.btn_draft, self.btn_pack, self.btn_render, self.btn_variations):
+            b.set_state("disabled")
+        self._set_status(tr("status_live"), self.t["accent"])
+        self._progress_val = 0.0
+        self._start_busy_overlay()
+        if self._busy is not None:
+            self._busy["live"] = True
+        self._toast(tr("toast_live_render"), "info")
+        self._refresh_actions()
+
+        def work():
+            res = render_live_loop(job, video, progress=lambda v: self._post(self._set_progress, v),
+                                   log=lambda m: self._post(self._log, m))
+            play = start_live_wallpaper(video, poster=res["poster"]) if res["ok"] else None
+            self._post(self._on_live_done, res, play, grade)
+        grade = {k: float(job["fx"].get(k, 0.0)) for k in self._GRADE_KEYS}
+        threading.Thread(target=work, daemon=True).start()
+
+    def _on_live_done(self, res, play, grade=None):
+        self.is_busy = False
+        self._progress_val = 1.0
+        for b in (self.btn_draft, self.btn_pack, self.btn_render, self.btn_variations):
+            b.set_state("normal")
+        self._stop_busy_overlay()
+        self._set_status(tr("status_ready2"), self.t["ok"])
+        if not res["ok"]:
+            self._log(f"[ERR] Live wallpaper: {res['error']}")
+            self._toast(tr("toast_live_err"), "err")
+        else:
+            self._log(tr("log_live", path=res["video"], frames=res["frames"], secs=res["secs"]))
+            self._log(("[DESK] " if play["ok"] else "[WARN] ") + play["message"])
+            self._live_state = bool(play["ok"])
+            if res.get("poster"):
+                self._load_preview_async(res["poster"], grade=grade)
+            if play["ok"]:
+                self._toast(tr("toast_live_on", backend=play["backend"]), "ok")
+            else:
+                self._toast(tr("toast_live_noplayer"), "info", ms=4200)
+        self._refresh_actions()
+
     # ================================================================== filmstrip
     def _add_history_thumb(self, engine, palette, seed, source, thumb_img, vec=None, grade=None):
         if thumb_img is None:
@@ -1601,18 +1685,7 @@ class Studio2026GUI(tk.Tk):
             render_w, render_h = width, height
 
         mode_type, color_mode = self.selected_engine, self.selected_palette
-        if color_mode == "custom":
-            selected = {"custom": build_custom_palette(self.custom_colors["bg"], self.custom_colors["accent"],
-                                                       self.custom_colors["secondary"], self.custom_colors["ink"],
-                                                       "USER-CUSTOM")}
-        elif color_mode == "all":
-            selected = {k: self.all_themes[k] for k in ("sol", "midsol", "midluna", "luna")}
-        elif color_mode == "curated":
-            selected = {k: self.all_themes[k] for k in ("parchment", "noir", "nordic", "terracotta")}
-        elif color_mode == "all-24":
-            selected = dict(self.all_themes)
-        else:
-            selected = {color_mode: self.all_themes.get(color_mode, self.all_themes["sol"])}
+        selected = self._selected_palettes()
         if draft_mode:
             first = next(iter(selected))
             selected = {first: selected[first]}
@@ -1678,6 +1751,20 @@ class Studio2026GUI(tk.Tk):
                "draft": draft_mode, "variations": variations, "mode_type": mode_type, "color_mode": color_mode,
                "seed": seed, "n": len(jobs)}
         threading.Thread(target=self._run_jobs, args=(jobs, ctx), daemon=True).start()
+
+    def _selected_palettes(self):
+        color_mode = self.selected_palette
+        if color_mode == "custom":
+            return {"custom": build_custom_palette(self.custom_colors["bg"], self.custom_colors["accent"],
+                                                   self.custom_colors["secondary"], self.custom_colors["ink"],
+                                                   "USER-CUSTOM")}
+        if color_mode == "all":
+            return {k: self.all_themes[k] for k in ("sol", "midsol", "midluna", "luna")}
+        if color_mode == "curated":
+            return {k: self.all_themes[k] for k in ("parchment", "noir", "nordic", "terracotta")}
+        if color_mode == "all-24":
+            return dict(self.all_themes)
+        return {color_mode: self.all_themes.get(color_mode, self.all_themes["sol"])}
 
     def _set_progress(self, v):
         self._progress_val = v
@@ -1820,10 +1907,13 @@ class Studio2026GUI(tk.Tk):
         groups = [
             ("left", [("zoom_1.0", tr("zoom_fit")), ("zoom_1.5", "150%"), ("zoom_2.0", "200%"), ("ab", "A/B")]),
             ("right", [("png", tr("act_png")), ("html", tr("act_html")), ("copy", tr("act_copy")),
-                       ("wall", tr("act_wall")), ("folder", tr("act_folder"))]),
+                       ("wall", tr("act_wall")),
+                       ("live", tr("act_live_stop") if self._live_playing else tr("act_live")),
+                       ("folder", tr("act_folder"))]),
         ]
         enabled = {"png": bool(self.last_final_png), "copy": bool(self.last_final_png),
-                   "wall": bool(self.last_final_png), "html": bool(self.last_html_path), "folder": True}
+                   "wall": bool(self.last_final_png), "html": bool(self.last_html_path), "folder": True,
+                   "live": self._live_playing or not self.is_busy}
         for side, items in groups:
             widths = [int(text_w(cv, lbl, F(9, "bold")) + 28) for _, lbl in items]
             total = sum(widths) + 8
@@ -1871,6 +1961,8 @@ class Studio2026GUI(tk.Tk):
             self._copy_png_clipboard()
         elif key == "wall":
             self._set_desktop_wallpaper()
+        elif key == "live":
+            self._toggle_live_wallpaper()
         elif key == "folder":
             self._open_output_dir()
 
@@ -2745,7 +2837,7 @@ class Studio2026GUI(tk.Tk):
             cv.create_image(cx + rad * math_cos(ang), ry + rad * math_sin(ang), image=dot, tags="busy")
         pct = f"{int(self._progress_shown * 100)}%" if self._progress_shown > 0.01 else "◈"
         cv.create_text(cx, ry, text=pct, fill=t["fg"], font=F(13, "bold"), tags="busy")
-        cv.create_text(cx, cy + 50, text=tr("status_rendering2"), fill=t["fg"], font=F(12, "bold"), tags="busy")
+        cv.create_text(cx, cy + 50, text=tr("status_live") if b.get("live") else tr("status_rendering2"), fill=t["fg"], font=F(12, "bold"), tags="busy")
         mode, _g = sim_mode_for(self.selected_engine)
         cv.create_text(cx, cy + 72, text=f"{self.selected_engine}  ·  sim {mode or 'native'}  ·  "
                                          f"{now - self._busy_t0:4.1f}s",

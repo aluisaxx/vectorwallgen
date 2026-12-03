@@ -65,6 +65,13 @@ def main():
     parser.add_argument("--no-clock", action="store_true", help="HTML5: hide the clock HUD")
     parser.add_argument("--html-only", metavar="SVG",
                         help="Convert an existing SVG into an HTML5 live wallpaper and exit")
+    live = parser.add_argument_group("live animated wallpaper (v16.3)")
+    live.add_argument("--live", action="store_true",
+                      help="With --auto-wallpaper: render a seamless video loop and play it as the wallpaper")
+    live.add_argument("--live-seconds", type=float, default=18.0, help="Loop length in seconds (4-60)")
+    live.add_argument("--live-fps", type=int, default=15, help="Loop frame rate (6-30)")
+    live.add_argument("--live-play", metavar="VIDEO", help="Play an existing loop video as the wallpaper and exit")
+    live.add_argument("--live-stop", action="store_true", help="Stop the live wallpaper and exit")
     parser.add_argument("--palette-name", default="luna",
                         help="Palette used with --html-only (e.g. eclipse, parchment, arctic)")
     parser.add_argument("--lang", choices=i18n.LANG_CHOICES, default=None, help="UI / CLI language")
@@ -86,6 +93,15 @@ def main():
 
     if args.lang in i18n.LANG_CHOICES:
         i18n.set_lang(args.lang)
+
+    if args.live_stop or args.live_play:
+        from vwg.livewall import stop_live_wallpaper, start_live_wallpaper
+        if args.live_stop:
+            print("[LIVE] stopped" if stop_live_wallpaper() else "[LIVE] nothing was playing")
+            return
+        r = start_live_wallpaper(os.path.expanduser(args.live_play))
+        print(("[LIVE] " if r["ok"] else "[WARN] ") + r["message"], file=sys.stdout if r["ok"] else sys.stderr)
+        sys.exit(0 if r["ok"] else 1)
 
     if args.html_only:
         from vwg.live_html import export_live_html5

@@ -124,6 +124,14 @@ def is_systemd_timer_active() -> bool:
         return False
 
 
+def _live_player() -> str:
+    try:
+        from .livewall import pick_backend
+        return pick_backend() or "none (mpvpaper / swww / xwinwrap + mpv)"
+    except Exception as exc:
+        return f"? ({exc})"
+
+
 def run_environment_diagnostics() -> str:
     rsvg = shutil.which("rsvg-convert") or "MISSING"
     wl_copy = shutil.which("wl-copy") or shutil.which("xclip") or "MISSING"
@@ -138,6 +146,8 @@ def run_environment_diagnostics() -> str:
         f"  numpy accel:   {'OK' if HAS_NUMPY else 'stdlib fallback'}",
         f"  Pillow (PIL):  {'OK' if HAS_PIL else 'stdlib fallback'}",
         f"  Clipboard CLI: {wl_copy}",
+        f"  ffmpeg (live): {shutil.which('ffmpeg') or 'MISSING'}",
+        f"  Live player:   {_live_player()}",
     ]
     return "\n".join(lines)
 

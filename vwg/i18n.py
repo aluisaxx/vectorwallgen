@@ -531,5 +531,27 @@ STRINGS["en"].update({
     "tip_lang": 'Language: PL / EN',
 })
 
+# ---- v16.3 strings: live animated wallpaper and live drag preview
+STRINGS["pl"].update({
+    "act_live": "Na \u017cywo", "act_live_stop": "Zatrzymaj",
+    "status_live": "Renderuj\u0119 p\u0119tl\u0119",
+    "toast_live_render": "Renderuj\u0119 animowan\u0105 p\u0119tl\u0119\u2026",
+    "toast_live_on": "Tapeta na \u017cywo: {backend}",
+    "toast_live_off": "Zatrzymano tapet\u0119 na \u017cywo",
+    "toast_live_noplayer": "P\u0119tla zapisana, brak odtwarzacza tapet wideo (zob. log)",
+    "toast_live_err": "B\u0142\u0105d tapety na \u017cywo (zob. log)",
+    "log_live": "[LIVE] {path} ({frames} klatek, {secs:.0f} s)",
+})
+STRINGS["en"].update({
+    "act_live": "Live", "act_live_stop": "Stop live",
+    "status_live": "Rendering loop",
+    "toast_live_render": "Rendering the animated loop\u2026",
+    "toast_live_on": "Live wallpaper: {backend}",
+    "toast_live_off": "Live wallpaper stopped",
+    "toast_live_noplayer": "Loop saved, but no video wallpaper player was found (see log)",
+    "toast_live_err": "Live wallpaper failed (see log)",
+    "log_live": "[LIVE] {path} ({frames} frames, {secs:.0f} s)",
+})
+
 CONFIG_DIR = os.path.expanduser("~/.config/vectorwallgen")
 STATE_FILE = os.path.join(CONFIG_DIR, "state.json")

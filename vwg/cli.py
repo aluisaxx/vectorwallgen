@@ -89,6 +89,7 @@ def run_cli_mode(args):
     suffix = resolve_output_suffix(dirs, prefix, list(selected.keys()))
 
     last_png = None
+    last_job = None
     for name, palette in selected.items():
         pal_copy = dict(palette)
         if getattr(args, "signature", ""):
@@ -100,6 +101,8 @@ def run_cli_mode(args):
 
         renderers[mode_type](width, height, seed, pal_copy, svg_path)
         sd = getattr(args, "sim_drive", None)
+        last_job = {"mode_type": mode_type, "seed": seed, "palette": pal_copy, "gpx": args.gpx,
+                    "fx": dict(fx, sim_drive=SIM_DRIVE_DEFAULT if sd is None else sd), "base_name": base_name}
         drive_svg(svg_path, mode_type, seed, SIM_DRIVE_DEFAULT if sd is None else sd)
         postprocess_svg_file(svg_path, palette=pal_copy, **fx)
 
@@ -133,6 +136,23 @@ def run_cli_mode(args):
             print(f"  [WARN] Saved SVG ({svg_path}), but 'rsvg-convert' is missing.", file=sys.stderr)
         except subprocess.CalledProcessError as err:
             print(f"  [ERR] rsvg-convert: {(err.stderr or '').strip()}", file=sys.stderr)
+
+    if args.auto_wallpaper and getattr(args, "live", False) and last_job:
+        from .livewall import render_live_loop, start_live_wallpaper, live_size
+        lw, lh = live_size(width, height)
+        last_job.update(width=lw, height=lh)
+        video = os.path.join(dirs["base"], "live", f"{last_job['base_name']}.mp4")
+        res = render_live_loop(last_job, video, seconds=args.live_seconds, fps=args.live_fps,
+                               log=lambda m: print(f"  {m}"))
+        if res["ok"]:
+            print(f"  [LIVE] {video}  ({res['frames']} frames, {res['secs']:.0f} s)")
+            play = start_live_wallpaper(video, poster=res["poster"])
+            print(("  [DESK] " if play["ok"] else "  [WARN] ") + play["message"])
+            if play["ok"]:
+                return
+            last_png = res["poster"] or last_png
+        else:
+            print(f"  [ERR] Live wallpaper: {res['error']}", file=sys.stderr)
 
     if args.auto_wallpaper and last_png:
         try:

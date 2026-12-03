@@ -25,6 +25,10 @@ Procedural 5K/8K vector and live HTML5 wallpaper studio for Linux. Generates cri
   - Optional `systemd --user` hourly timer to automatically rotate wallpapers through the solar cycle (`SOL` → `MIDSOL` → `MIDLUNA` → `LUNA`).
 - **Bilingual Interface (PL / EN):** Instant live language switcher in the GUI and `--lang pl|en` CLI flag, plus Bash/Zsh tab completions and a `man` page.
 
+## What's new in v16.3 (unreleased, on `main`)
+
+- **Live animated wallpaper.** The new **Live** button on the stage (and `--live` on the command line) renders the current scene as a seamless video loop and plays it behind your desktop icons. See [Live animated wallpaper](#live-animated-wallpaper).
+
 ## What's new in v16.2
 
 - **Sharper, faster preview.** The preview renders only the visible viewport. Zoom and pan resample on worker threads, so the window never stutters. Zoom now goes up to 400%, and deep zoom re-rasterises the SVG so lines stay crisp.
@@ -61,6 +65,7 @@ Procedural 5K/8K vector and live HTML5 wallpaper studio for Linux. Generates cri
 - Linux with Python 3.8+
 - `tkinter` (`python3-tk` / `tk`) for the desktop GUI
 - `rsvg-convert` (`librsvg2-bin` / `librsvg`) for rasterizing SVG to PNG
+- **Optional for live wallpapers:** `ffmpeg`, plus `mpvpaper` (wlroots Wayland), `swww` or `xwinwrap` + `mpv` (X11)
 - **Optional acceleration:** `numpy` and `Pillow` (automatically used when available for faster PDE/grid math and Lanczos preview scaling; falls back cleanly to the Python standard library)
 
 ## Project Structure
@@ -82,6 +87,7 @@ vectorwallgen/
     ├── composer.py           # UTM frame templates, CanvasComposer, and involute gear builders
     ├── postprocess.py        # Symmetries (incl. kaleido-12/spiral-4/radial-echo), moods & optical SVG filters
     ├── live_html.py          # HTML5 live wallpaper export (animations, clock/solar HUD, shortcuts)
+    ├── livewall.py           # Live animated desktop wallpaper: seamless video loops + mpvpaper/swww/xwinwrap players
     ├── system_io.py          # Wayland/X11 wallpaper setters, multi-monitor split, systemd timer & PNG recipes
     ├── engines_sci.py        # Scientific, cartographic, and engineering engines (SCI)
     ├── engines_art.py        # Generative art and physics simulation engines (ART)
@@ -104,6 +110,30 @@ chmod +x install.sh
 ./install.sh --install
 vectorwallgen
 ```
+
+## Live animated wallpaper
+
+**Live** (on the stage toolbar) renders the current settings as a seamless 18-second loop and plays it as the desktop background. Press it again (**Stop live**) to stop. The scene moves the same way the HTML5 export does: the simulation drive keeps flowing (frame 0 is exactly the still wallpaper), dashed streams flow, nodes pulse, orbits turn, wave layers sway and contour lines breathe. Every motion completes a whole number of cycles, so the loop has no seam.
+
+The loop is saved as `live/<name>.mp4` (plus a `.png` poster) in the output folder. Players, tried in order:
+
+| Desktop | Player | Install |
+| --- | --- | --- |
+| Hyprland, Sway, river and other wlroots compositors | `mpvpaper` | `mpvpaper` package |
+| Wayland compositors with `swww` | `swww` (plays an animated GIF made from the loop) | `swww`, `ffmpeg` |
+| X11 (Xfce, i3, Openbox, ...) | `xwinwrap` + `mpv` | `xwinwrap`, `mpv` |
+| GNOME, KDE Plasma | no built-in video wallpaper: the poster is set as a still and the video path is logged, ready for an extension such as Hidamari or Smart Video Wallpaper | |
+
+Encoding needs `ffmpeg`. An XDG autostart entry (`~/.config/autostart/vectorwallgen-live.desktop`) resumes the loop at login; on Hyprland/Sway add `exec-once = vectorwallgen --live-play <video>` instead if your session does not run XDG autostart.
+
+```bash
+# render, encode and play a live wallpaper from the command line
+python3 ultimatum_studio.py --auto-wallpaper --live --type penrose --mode luna --width 2560 --height 1440
+python3 ultimatum_studio.py --live-play ~/Pictures/Wallpapers/live/aetheria-penrose-luna.mp4
+python3 ultimatum_studio.py --live-stop
+```
+
+`--live-seconds` (4-60, default 18) and `--live-fps` (6-30, default 15) tune the loop. Videos are capped at 3840 px wide.
 
 ## HTML5 Live Wallpaper
 
