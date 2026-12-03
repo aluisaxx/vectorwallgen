@@ -25,6 +25,13 @@ Procedural 5K/8K vector and live HTML5 wallpaper studio for Linux. Generates cri
   - Optional `systemd --user` hourly timer to automatically rotate wallpapers through the solar cycle (`SOL` → `MIDSOL` → `MIDLUNA` → `LUNA`).
 - **Bilingual Interface (PL / EN):** Instant live language switcher in the GUI and `--lang pl|en` CLI flag, plus Bash/Zsh tab completions and a `man` page.
 
+## What's new in v16.1
+
+- **A rewritten studio interface.** Every control is now drawn anti-aliased (Pillow sprites at 3× supersampling), so buttons, chips, toggles, sliders and lists have smooth rounded edges in both SOL and LUNA.
+- **New layout.** An icon rail on the left switches between Studio, Compose and Automate, and also holds the theme and language buttons. The inspector groups settings into rounded cards with a sticky Generate dock. The stage shows the preview with soft shadows, floating glass toolbars (zoom, A/B, PNG, HTML5, copy, set wallpaper, folder), toasts and a filmstrip history.
+- **Smooth motion.** All animations share one 60 fps clock and only move existing items. Page changes use a soft reveal instead of sliding the whole widget tree. The render animation blurs the current picture behind a glass card with a progress ring, then cross-fades into the result.
+- **Faster lists.** The engine, palette and preset lists are single canvases with gliding selection, so search and filtering update in a few milliseconds.
+
 ## What's new in v16.0
 
 - **Every engine is driven by a simulation.** Engines that were geometric patterns now use their design only as a starting point. A physics simulation then moves every vertex: a **Navier-Stokes fluid** marbles op-art, guilloche, mazes and tilings; a **rippling water surface** (wave equation) bends Bauhaus, Penrose, Girih and the 3D wireframes; and **N-body gravity** sweeps the astronomy engines. The strength is a slider in the GUI (Composition & FX → Simulation drive) and a CLI flag (`--sim-drive 0..1.5`, default 0.6; `0` turns it off).
@@ -51,16 +58,16 @@ Procedural 5K/8K vector and live HTML5 wallpaper studio for Linux. Generates cri
 
 ## Project Structure
 
-VectorWallGen v16.0 is organized into a modular Python package (`vwg/`) with a lightweight entry point (`ultimatum_studio.py`), making it straightforward to add new generative engines, palettes, or desktop integrations:
+VectorWallGen v16.1 is organized into a modular Python package (`vwg/`) with a lightweight entry point (`ultimatum_studio.py`), making it straightforward to add new generative engines, palettes, or desktop integrations:
 
 ```text
 vectorwallgen/
 ├── ultimatum_studio.py       # Lightweight CLI & GUI entry point
-├── install.sh                # Distribution-aware Linux installer, upgrade sync & XDG/KDE cache refresh (v16.0)
+├── install.sh                # Distribution-aware Linux installer, upgrade sync & XDG/KDE cache refresh (v16.1)
 ├── LICENSE                   # GNU General Public License v3.0
 ├── README.md                 # Project documentation
 └── vwg/
-    ├── __init__.py           # Package metadata and version constants (v16.0)
+    ├── __init__.py           # Package metadata and version constants (v16.1)
     ├── i18n.py               # PL/EN localization dictionaries and translation helpers
     ├── palettes.py           # 24 curated palettes, custom RGB builder, and starter presets
     ├── catalog.py            # Bilingual catalog metadata for all 76 generative engines
@@ -78,8 +85,8 @@ vectorwallgen/
     ├── simdrive.py           # Simulation driver: fluid / wave / N-body transport of every pattern engine
     ├── render_worker.py      # Process-pool render jobs (generate -> simulate -> post-process -> PNG)
     ├── theme.py              # SOL (light) and LUNA (dark) interface design tokens
-    ├── widgets.py            # Vector UI kit: PillButton, ChipToggle, Switch, Slider, toasts, tooltips, tweens
-    ├── gui.py                # Tkinter studio GUI (v16.0): themes, page transitions, live preview & A/B view
+    ├── uikit.py              # Anti-aliased canvas UI kit: buttons, segmented, chips, toggles, sliders, lists, one animation clock
+    ├── gui.py                # Tkinter studio GUI (v16.1): icon rail, card inspector, glass toolbars, preview & A/B view
     └── cli.py                # Interactive terminal CLI and headless auto-wallpaper runner
 ```
 
@@ -133,4 +140,4 @@ no credits, its fully vibe-coded
 ## Contributors
 
 - **[@sajdak00](https://github.com/sajdak00)**: author and maintainer
-- **Claude** (Anthropic): co-developer of v15.0 and v16.0 (simulation engines and driver, colour grading, SOL/LUNA GUI rework, bug fixes)
+- **Claude** (Anthropic): co-developer of v15.0, v16.0 and v16.1 (simulation engines and driver, colour grading, SOL/LUNA GUI rework, v16.1 interface rewrite, bug fixes)
