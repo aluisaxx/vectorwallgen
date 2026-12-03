@@ -33,6 +33,17 @@ def run_cli_mode(args):
         width, height = args.width, args.height
         seed = args.seed if args.seed > 0 else random.randint(100000, 999999)
         mode_type = args.type
+        if getattr(args, "scene", False):
+            from .scenes import fetch_weather, parse_location, pick_scene
+            loc = parse_location(getattr(args, "weather", ""))
+            weather = fetch_weather(loc) if loc else None
+            scene = pick_scene(weather=weather, location=loc, available=set(get_all_renderers(gpx_path=args.gpx)))
+            mode_type, color_mode = scene["engine"], scene["palette"]
+            if args.mood == "neutral":
+                args.mood = scene["mood"]
+            wtxt = "" if not loc else (" (weather unavailable)" if weather is None else
+                                       f" ({weather['temp']:.0f} °C, code {weather['code']})")
+            print(f"  [SCENE] {scene['reason']}{wtxt}: {mode_type} / {color_mode} / {args.mood}")
         out_dir = os.path.expanduser(args.out)
         keep_svg = not args.no_svg
         export_html = not args.no_html
@@ -78,7 +89,21 @@ def run_cli_mode(args):
         pair_keys = pair_for(base_key, all_themes)
         color_mode = "pair"
         print(f"  [PAIR] light: {pair_keys[0]}  dark: {pair_keys[1]}")
-    if pair_keys:
+    photo = getattr(args, "palette_from", "") or ""
+    if photo:
+        from .photopalette import palette_from_image
+        try:
+            photo_pal = palette_from_image(os.path.expanduser(photo))
+        except Exception as exc:
+            print(f"  [ERR] --palette-from {photo}: {type(exc).__name__}: {exc}", file=sys.stderr)
+            sys.exit(1)
+        print(f"  [PHOTO] {photo_pal['name']}: bg {photo_pal['bg_mid']}  accent {photo_pal['accent']}  "
+              f"secondary {photo_pal['secondary']}  ink {photo_pal['ink']}")
+        if pair_keys:
+            print("  [WARN] --pair is ignored with --palette-from.", file=sys.stderr)
+            pair_keys = None
+        selected = {"photo": photo_pal}
+    elif pair_keys:
         selected = {k: all_themes[k] for k in pair_keys}
     elif color_mode == "all":
         selected = {k: all_themes[k] for k in ("sol", "midsol", "midluna", "luna")}

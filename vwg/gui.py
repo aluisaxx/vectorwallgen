@@ -47,8 +47,8 @@ HAS_PIL = True
 _LANCZOS = getattr(getattr(Image, "Resampling", Image), "LANCZOS", None)
 _BILINEAR = getattr(getattr(Image, "Resampling", Image), "BILINEAR", None)
 
-PAGES = ("studio", "comp", "auto")
-PAGE_ICONS = {"studio": "◈", "comp": "◐", "auto": "⟳"}
+PAGES = ("studio", "comp", "auto", "gallery")
+PAGE_ICONS = {"studio": "◈", "comp": "◐", "auto": "⟳", "gallery": "★"}
 CAT_COLORS = {"SCI": "sci", "ART": "art", "3D": "d3", "PRO": "pro"}
 PREVIEW_RADIUS = 18
 RAIL_W = 78
@@ -136,6 +136,8 @@ class Studio2026GUI(tk.Tk):
         self.out_var = tk.StringVar(value=os.path.expanduser("~/Pictures/Wallpapers"))
         self.split_var = tk.IntVar(value=1)
         self.sig_var = tk.StringVar(value="")
+        self.scene_var = tk.BooleanVar(value=False)    # daily timer: scene follows time, season, weather
+        self.weather_loc_var = tk.StringVar(value="")  # "lat, lon" for the weather (optional)
         self.sym_var = tk.StringVar(value="none")
         self.mood_var = tk.StringVar(value="neutral")
         self.stroke_scale_var = tk.DoubleVar(value=1.0)
@@ -243,6 +245,7 @@ class Studio2026GUI(tk.Tk):
         self.bind("<Control-l>", lambda _e: self._set_ui_theme("sol" if self.ui_theme_name == "luna" else "luna"))
         self.bind("<Escape>", lambda _e: self._exit_variations())
         self.bind("<Control-E>", lambda _e: self._start_generation(draft_mode=True, explore=True))
+        self.bind("<Control-b>", lambda _e: self._star_current())
         self.bind("<Control-z>", lambda _e: self._undo_redo(False))
         self.bind("<Control-y>", lambda _e: self._undo_redo(True))
         self.bind("<Control-Shift-Z>", lambda _e: self._undo_redo(True))
@@ -310,6 +313,7 @@ class Studio2026GUI(tk.Tk):
                 "grade": {k: round(v.get(), 3) for k, v in self.grade_vars.items()},
                 "active_tab": self.active_tab, "ui_theme": self.ui_theme_name,
                 "sim_drive": round(float(self.sim_drive_var.get()), 3),
+                "scene": bool(self.scene_var.get()), "weather_loc": self.weather_loc_var.get(),
             }
             with open(STATE_FILE, "w", encoding="utf-8") as fh:
                 json.dump(state, fh, indent=2)
@@ -340,6 +344,8 @@ class Studio2026GUI(tk.Tk):
                 if k in self.grade_vars:
                     self.grade_vars[k].set(float(v))
             self.sim_drive_var.set(float(st.get("sim_drive", SIM_DRIVE_DEFAULT)))
+            self.scene_var.set(bool(st.get("scene", False)))
+            self.weather_loc_var.set(str(st.get("weather_loc", "")))
             if st.get("active_tab") in PAGES:
                 self.active_tab = st["active_tab"]
             if any(e[0] == st.get("engine") for e in ENGINES_CATALOG):
@@ -587,6 +593,7 @@ class Studio2026GUI(tk.Tk):
         self._build_page_studio(self.pages["studio"])
         self._build_page_comp(self.pages["comp"])
         self._build_page_auto(self.pages["auto"])
+        self._build_page_gallery(self.pages["gallery"])
 
     def _card(self, parent, title_key, hint=None, pady=(0, 14)):
         t = self.t
@@ -678,8 +685,100 @@ class Studio2026GUI(tk.Tk):
                        command=lambda kk=k: self._pick_custom_color(kk), tip=col)
             b.grid(row=0, column=c, sticky="ew", padx=3)
             self.custom_btns[k] = b
-        Button(card, tr("btn_harmony"), icon="✧", variant="outline", height=32, font=F(9),
-               command=self._randomize_custom_harmony).pack(anchor="w", pady=(12, 0))
+        row = tk.Frame(card, bg=t["card"])
+        row.pack(fill="x", pady=(12, 0))
+        Button(row, tr("btn_harmony"), icon="✧", variant="outline", height=32, font=F(9),
+               command=self._randomize_custom_harmony).pack(side="left")
+        Button(row, tr("btn_from_photo"), icon="▣", variant="outline", height=32, font=F(9),
+               command=self._palette_from_photo).pack(side="left", padx=(8, 0))
+
+    # ---- page: gallery (favourites)
+    def _build_page_gallery(self, page):
+        t = self.t
+        self.gallery_card = self._card(page, "card_gallery")
+        tk.Label(self.gallery_card, text=tr("gallery_desc"), bg=t["card"], fg=t["muted"], font=F(9), anchor="w",
+                 justify="left", wraplength=INSPECTOR_W - 80).pack(fill="x", pady=(0, 10))
+        self.gallery_grid = tk.Frame(self.gallery_card, bg=t["card"])
+        self.gallery_grid.pack(fill="x")
+        self._gallery_refs = []
+        self._fill_gallery()
+
+    def _fill_gallery(self):
+        from . import gallery
+        grid = getattr(self, "gallery_grid", None)
+        if grid is None:
+            return
+        t = self.t
+        for w in grid.winfo_children():
+            w.destroy()
+        self._gallery_refs = []
+        items = gallery.entries()
+        if not items:
+            tk.Label(grid, text=tr("gallery_empty"), bg=t["card"], fg=t["faint"], font=F(9), anchor="w",
+                     justify="left", wraplength=INSPECTOR_W - 80).pack(fill="x", pady=8)
+            return
+        tile_w = (INSPECTOR_W - 76 - 12) // 2
+        for c in range(2):
+            grid.columnconfigure(c, weight=1, uniform="gal")
+        for i, e in enumerate(items):
+            cell = tk.Frame(grid, bg=t["card"])
+            cell.grid(row=i // 2, column=i % 2, sticky="nsew", padx=3, pady=4)
+            img = None
+            if e.get("thumb"):
+                try:
+                    th = Image.open(e["thumb"]).convert("RGB")
+                    th.thumbnail((tile_w, tile_w), _LANCZOS)
+                    img = ImageTk.PhotoImage(_rounded(th, 10))
+                except Exception:
+                    img = None
+            pic = tk.Label(cell, image=img, bg=t["card"], cursor="hand2", bd=0) if img else \
+                tk.Label(cell, text="?", bg=t["track"], fg=t["faint"], height=4, cursor="hand2")
+            if img:
+                self._gallery_refs.append(img)
+            pic.pack(fill="x")
+            r = e.get("recipe", {})
+            row = tk.Frame(cell, bg=t["card"])
+            row.pack(fill="x", pady=(3, 0))
+            tk.Label(row, text=f"{str(r.get('engine', '?')).upper()} · #{r.get('seed', '?')}", bg=t["card"],
+                     fg=t["fg"], font=F(8, "bold", "mono"), anchor="w").pack(side="left")
+            x = tk.Label(row, text="✕", bg=t["card"], fg=t["faint"], font=F(9, "bold"), cursor="hand2")
+            x.pack(side="right")
+            x.bind("<Button-1>", lambda _e, fid=e["id"]: self._unstar(fid))
+            tk.Label(cell, text=f"{r.get('palette', '?')} · {e.get('added', '')}", bg=t["card"], fg=t["muted"],
+                     font=F(8), anchor="w").pack(fill="x")
+            pic.bind("<Button-1>", lambda _e, ent=e: self._open_favourite(ent))
+            Tooltip(pic, lambda r=r: f"{r.get('engine')} · {r.get('palette')} · {r.get('mood', 'neutral')} · "
+                                     f"{r.get('width')}×{r.get('height')}")
+
+    def _star_current(self):
+        from . import gallery
+        img = self._shown_rgba if self._shown_rgba is not None else self._preview_pil
+        if img is None or self.variations:
+            return
+        recipe = self._preset_dict()
+        if gallery.contains(recipe):
+            self._toast(tr("toast_starred_already"), "info", ms=1600)
+            return
+        try:
+            gallery.add(recipe, self._preview_pil if self._preview_pil is not None else img)
+        except Exception as exc:
+            self._toast(f"{type(exc).__name__}: {exc}", "err", ms=3200)
+            return
+        self._fill_gallery()
+        self._toast(tr("toast_starred"), "ok", ms=1600)
+
+    def _unstar(self, fid):
+        from . import gallery
+        gallery.remove(fid)
+        self._fill_gallery()
+
+    def _open_favourite(self, e):
+        self._exit_variations(redraw=False)
+        self._apply_preset_dict(e.get("recipe", {}))
+        if e.get("preview") and os.path.exists(e["preview"]):
+            self._load_preview_async(e["preview"])
+        else:
+            self._start_generation(True)
 
     # ---- page: compose
     def _build_page_comp(self, page):
@@ -826,6 +925,10 @@ class Studio2026GUI(tk.Tk):
         self.daemon_status_lbl = tk.Label(card, text="", bg=t["card"], fg=t["muted"], font=F(9, "bold", "mono"),
                                           anchor="w")
         self.daemon_status_lbl.pack(fill="x", pady=(8, 8))
+        Toggle(card, tr("tg_scene"), self.scene_var).pack(anchor="w")
+        tk.Label(card, text=tr("scene_loc"), bg=t["card"], fg=t["muted"], font=F(9), anchor="w", justify="left",
+                 wraplength=INSPECTOR_W - 80).pack(fill="x", pady=(6, 4))
+        self._entry(card, self.weather_loc_var, mono=True).pack(fill="x", pady=(0, 10))
         row = tk.Frame(card, bg=t["card"])
         row.pack(fill="x")
         Button(row, tr("btn_on"), variant="primary", accent=t["ok"], height=34,
@@ -1285,7 +1388,8 @@ class Studio2026GUI(tk.Tk):
         try:
             install_systemd_diurnal_timer(self.selected_engine, int(self.width_var.get()), int(self.height_var.get()),
                                           os.path.expanduser(self.out_var.get()), symmetry=self.sym_var.get(),
-                                          mood=self.mood_var.get())
+                                          mood=self.mood_var.get(), scene=bool(self.scene_var.get()),
+                                          weather=self.weather_loc_var.get())
             self._log(tr("daemon_on_log"))
         except Exception as exc:
             self._log(tr("daemon_err_log", exc=exc))
@@ -1450,6 +1554,25 @@ class Studio2026GUI(tk.Tk):
             self.custom_colors[key] = chosen[1].upper()
             self._paint_swatches()
             self._select_palette("custom")
+
+    def _palette_from_photo(self, path=None):
+        from .photopalette import IMAGE_TYPES, colors_from_image
+        if path is None:
+            path = filedialog.askopenfilename(
+                title=tr("dlg_photo"),
+                filetypes=[(tr("dlg_photo_filter"), " ".join("*" + e for e in IMAGE_TYPES)),
+                           (tr("dlg_all_files"), "*.*")])
+        if not path:
+            return
+        try:
+            cols = colors_from_image(path)
+        except Exception as exc:
+            self._toast(tr("toast_photo_failed", err=f"{type(exc).__name__}: {exc}"), "err", ms=3200)
+            return
+        self.custom_colors.update(cols)
+        self._paint_swatches()
+        self._select_palette("custom")
+        self._toast(tr("toast_photo_palette", name=os.path.basename(path)), "ok", ms=2000)
 
     def _randomize_custom_harmony(self):
         dark_bg = random.random() < 0.65
@@ -2262,14 +2385,16 @@ class Studio2026GUI(tk.Tk):
         groups = [
             ("left", [("zoom_1.0", tr("zoom_fit")), ("zoom_1.5", "150%"), ("zoom_2.0", "200%"), ("ab", "A/B"),
                       ("explore", tr("act_explore"))]),
-            ("right", [("png", tr("act_png")), ("html", tr("act_html")), ("copy", tr("act_copy")),
+            ("right", [("star", tr("act_star")), ("png", tr("act_png")), ("html", tr("act_html")),
+                       ("copy", tr("act_copy")),
                        ("wall", tr("act_wall")),
                        ("live", tr("act_live_stop") if self._live_playing else tr("act_live")),
                        ("folder", tr("act_folder"))]),
         ]
         enabled = {"png": bool(self.last_final_png), "copy": bool(self.last_final_png),
                    "wall": bool(self.last_final_png), "html": bool(self.last_html_path), "folder": True,
-                   "live": self._live_playing or not self.is_busy}
+                   "live": self._live_playing or not self.is_busy,
+                   "star": self._preview_pil is not None and not self.variations}
         for side, items in groups:
             widths = [int(text_w(cv, lbl, F(9, "bold")) + 28) for _, lbl in items]
             total = sum(widths) + 8
@@ -2323,6 +2448,8 @@ class Studio2026GUI(tk.Tk):
             self._toggle_live_wallpaper()
         elif key == "folder":
             self._open_output_dir()
+        elif key == "star":
+            self._star_current()
 
     def _refresh_actions(self, pulse=False):
         if getattr(self, "preview_canvas", None) is not None and self.preview_canvas.winfo_exists():

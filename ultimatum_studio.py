@@ -25,6 +25,12 @@ def main():
     parser.add_argument("--type", default="map", help="Engine key (79 available, see --list)")
     parser.add_argument("--list", action="store_true", help="List all engines and exit")
     parser.add_argument("--mode", default="auto", help="Palette name or 'auto'")
+    parser.add_argument("--scene", action="store_true",
+                        help="With --auto-wallpaper: pick engine, palette and mood from the time, season and weather")
+    parser.add_argument("--weather", default="", metavar="LAT,LON",
+                        help="Location for --scene weather (Open-Meteo, only these coordinates are sent)")
+    parser.add_argument("--palette-from", dest="palette_from", default="", metavar="IMAGE",
+                        help="Build the palette from a photo (overrides --mode)")
     parser.add_argument("--symmetry", default="none",
                         help="Symmetry: none, mirror-x, mirror-y, quad, kaleido-6, kaleido-8, kaleido-12, "
                              "spiral-4, radial-echo, tile-2x2")

@@ -75,21 +75,27 @@ def split_panorama_png(png_path: str, cols: int) -> list:
 
 
 def install_systemd_diurnal_timer(engine: str, width: int, height: int, out_dir: str,
-                                  symmetry: str = "none", mood: str = "neutral"):
+                                  symmetry: str = "none", mood: str = "neutral", scene: bool = False,
+                                  weather: str = ""):
     from .sandbox import host_config_dir, launch_command
     sys_dir = os.path.join(host_config_dir(), "systemd", "user")
     os.makedirs(sys_dir, exist_ok=True)
     service_path = os.path.join(sys_dir, "vectorwallgen-auto.service")
     timer_path = os.path.join(sys_dir, "vectorwallgen-auto.timer")
 
+    scene_args = ""
+    if scene:
+        from .scenes import parse_location
+        loc = parse_location(weather)
+        scene_args = " --scene" + (f" --weather {loc[0]},{loc[1]}" if loc else "")
     service_unit = (
         "[Unit]\n"
         "Description=VectorWallGen Diurnal Procedural Wallpaper Update\n\n"
         "[Service]\n"
         "Type=oneshot\n"
         f"ExecStart={launch_command()} --auto-wallpaper "
-        f"--type {engine} --mode auto --symmetry {symmetry} --mood {mood} "
-        f"--width {width} --height {height} --out \"{out_dir}\" --no-html\n"
+        f"--type {engine} --mode auto --symmetry {symmetry} --mood {'neutral' if scene else mood} "
+        f"--width {width} --height {height} --out \"{out_dir}\" --no-html{scene_args}\n"
     )
     timer_unit = (
         "[Unit]\n"
