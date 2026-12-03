@@ -405,6 +405,11 @@ def start_live_wallpaper(video, poster=None, autostart=True):
     if not os.path.exists(video):
         return {"ok": False, "backend": None, "message": f"video not found: {video}"}
     stop_live_wallpaper(keep_autostart=True)
+    try:
+        from .themepair import stop_theme_pair
+        stop_theme_pair()   # a colour-scheme watcher would paint over the video
+    except Exception:
+        pass
     backend = pick_backend()
     cmd = None
     if backend == "mpvpaper":

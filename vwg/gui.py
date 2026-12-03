@@ -32,6 +32,7 @@ from .composer import xml_text
 from .render_worker import render_job, quick_job, get_pool, warm_up_pool, shutdown_pool
 from .simdrive import SIM_DRIVE_DEFAULT, sim_mode_for
 from .monitors import describe, detect_monitors, set_span_wallpaper, span_size
+from .themepair import pair_for, apply_theme_pair as themepair_apply, stop_theme_pair as themepair_stop
 from .livewall import live_size, live_status, render_live_loop, start_live_wallpaper, stop_live_wallpaper
 from .system_io import (read_png_preset, write_png_preset, ensure_output_subdirs, resolve_output_suffix,
                         install_systemd_diurnal_timer, remove_systemd_diurnal_timer, is_systemd_timer_active, set_linux_wallpaper,
@@ -821,6 +822,19 @@ class Studio2026GUI(tk.Tk):
                command=self._enable_systemd_daemon).pack(side="left", padx=(0, 8))
         Button(row, tr("btn_off"), variant="outline", height=34, command=self._disable_systemd_daemon).pack(side="left")
 
+        card = self._card(page, "card_pair")
+        tk.Label(card, text=tr("pair_desc"), bg=t["card"], fg=t["muted"], font=F(9), anchor="w", justify="left",
+                 wraplength=INSPECTOR_W - 80).pack(fill="x")
+        self.pair_status_lbl = tk.Label(card, text="", bg=t["card"], fg=t["muted"], font=F(9, "bold", "mono"),
+                                        anchor="w")
+        self.pair_status_lbl.pack(fill="x", pady=(8, 8))
+        row = tk.Frame(card, bg=t["card"])
+        row.pack(fill="x")
+        Button(row, tr("btn_pair"), icon="◐", variant="primary", height=34,
+               command=self._render_theme_pair).pack(side="left", padx=(0, 8))
+        Button(row, tr("btn_off"), variant="outline", height=34, command=self._stop_theme_pair).pack(side="left")
+        self._refresh_pair_status()
+
         card = self._card(page, "card_folder")
         self._entry(card, self.out_var, mono=False).pack(fill="x")
         row = tk.Frame(card, bg=t["card"])
@@ -1149,6 +1163,7 @@ class Studio2026GUI(tk.Tk):
         if lst is not None:
             lst.select(key, animate_sel=animate_)
         self._update_summary()
+        self._refresh_pair_status()
 
     def _update_summary(self):
         if not hasattr(self, "stage_title"):
@@ -1508,6 +1523,10 @@ class Studio2026GUI(tk.Tk):
         if not self.last_final_png or not os.path.exists(self.last_final_png):
             return
         try:
+            themepair_stop()
+            if self._live_playing:
+                stop_live_wallpaper()
+                self._live_state = False
             span = getattr(self, "last_span", None)
             if span and span[0] == self.last_final_png:
                 how = set_span_wallpaper(span[0], span[1])
@@ -1518,6 +1537,120 @@ class Studio2026GUI(tk.Tk):
             self._toast(tr("toast_wall"), "ok")
         except Exception as exc:
             self._log(tr("log_set_wall_err", exc=exc))
+
+    # ================================================================== light / dark pair
+    def _pair_keys(self):
+        pal = None
+        if self.selected_palette == "custom":
+            pal = next(iter(self._selected_palettes().values()))
+        key = self.selected_palette if self.selected_palette in self.all_themes or pal else "sol"
+        light, dark = pair_for(key, self.all_themes, pal)
+        return light, dark
+
+    def _refresh_pair_status(self):
+        lbl = getattr(self, "pair_status_lbl", None)
+        if lbl is None or not lbl.winfo_exists():
+            return
+        light, dark = self._pair_keys()
+        lbl.configure(text=f"☀ {light.upper()}   ☾ {dark.upper()}")
+
+    def _stop_theme_pair(self):
+        themepair_stop()
+        self._toast(tr("toast_pair_off"), "info")
+
+    def _render_theme_pair(self):
+        """Render the current recipe with a light and a dark palette and hand both to the desktop."""
+        if self.is_busy:
+            return
+        try:
+            width, height, seed = int(self.width_var.get()), int(self.height_var.get()), int(self.seed_var.get())
+            if width <= 0 or height <= 0 or seed <= 0:
+                raise ValueError
+        except ValueError:
+            messagebox.showerror(tr("err_bad_dims_title"), tr("err_bad_dims_msg"))
+            return
+        self._save_app_state()
+        self._exit_variations(redraw=False)
+        light, dark = self._pair_keys()
+        custom = next(iter(self._selected_palettes().values())) if self.selected_palette == "custom" else None
+        dirs = ensure_output_subdirs(os.path.expanduser(self.out_var.get().strip()))
+        mode_type = self.selected_engine
+        prefix = f"{series_prefix(mode_type)}-{mode_type}"
+        signature = self.sig_var.get().strip()
+        fx = self._collect_fx()
+        recipe = self._preset_dict()
+        jobs = []
+        for tag, key in (("light", light), ("dark", dark)):
+            pal = dict(custom if (custom is not None and key == "custom") else self.all_themes[key])
+            if signature:
+                pal["label"] = f"{xml_text(signature)} // {pal['name']}"
+            base = f"{prefix}-{key}-{seed}-{tag}"
+            jobs.append({"mode_type": mode_type, "gpx": self.gpx_file_path, "seed": seed, "width": width,
+                         "height": height, "palette": pal, "fx": fx, "lang": i18n.get_lang(),
+                         "svg_path": os.path.join(dirs["svg"], f"{base}.svg"),
+                         "png_path": os.path.join(dirs["png"], f"{base}.png"),
+                         "html_path": os.path.join(dirs["html"], f"{base}.html"), "export_html": False,
+                         "html": {}, "draft": False, "keep_svg": self.keep_svg_var.get(), "split_cols": 1,
+                         "tag": tag, "name": key})
+        self.is_busy = True
+        self._busy_t0 = time.perf_counter()
+        for b in (self.btn_draft, self.btn_pack, self.btn_render, self.btn_variations):
+            b.set_state("disabled")
+        self._set_status(tr("status_rendering2"), self.t["accent"])
+        self._progress_val = 0.0
+        self._start_busy_overlay()
+        self._log(f"[PAIR] {mode_type.upper()}  ☀ {light.upper()}  ☾ {dark.upper()}")
+
+        def work():
+            results = {}
+            try:
+                pool = get_pool()
+                futs = {pool.submit(render_job, j): j for j in jobs}
+                for n, fut in enumerate(as_completed(futs), 1):
+                    try:
+                        r = fut.result()
+                    except Exception:
+                        shutdown_pool()
+                        r = render_job(futs[fut])
+                    results[r["tag"]] = r
+                    for line in r["logs"]:
+                        self._post(self._log, line)
+                    self._post(self._set_progress, n / len(jobs))
+            except Exception as exc:
+                self._post(self._log, f"[ERR] {type(exc).__name__}: {exc}")
+            how = None
+            ok = all(results.get(t, {}).get("png") for t in ("light", "dark"))
+            if ok:
+                for tag, key in (("light", light), ("dark", dark)):
+                    try:
+                        write_png_preset(results[tag]["png"], dict(recipe, palette=key))
+                    except Exception:
+                        pass
+                try:
+                    how = themepair_apply(results["light"]["png"], results["dark"]["png"])
+                except Exception as exc:
+                    self._post(self._log, f"[WARN] pair: {exc}")
+            self._post(self._on_pair_done, results, how, {k: float(fx.get(k, 0.0)) for k in self._GRADE_KEYS})
+        threading.Thread(target=work, daemon=True).start()
+
+    def _on_pair_done(self, results, how, grade):
+        self.is_busy = False
+        self._progress_val = 1.0
+        for b in (self.btn_draft, self.btn_pack, self.btn_render, self.btn_variations):
+            b.set_state("normal")
+        self._stop_busy_overlay()
+        self._set_status(tr("status_ready2"), self.t["ok"])
+        if not all(results.get(t, {}).get("png") for t in ("light", "dark")):
+            self._toast(tr("toast_err"), "err")
+            return
+        shown = results["dark" if self.ui_theme_name == "luna" else "light"]
+        self.last_final_png = shown["png"]
+        self.last_span = None
+        self._load_preview_async(shown["png"], vec=shown.get("svg"), grade=grade)
+        if how:
+            self._log(f"[DESK] pair: {how}")
+            self._toast(tr("toast_pair_on", how=how), "ok", ms=3200)
+        self._refresh_actions(pulse=True)
 
     # ================================================================== live drag preview
     def _base_key(self):

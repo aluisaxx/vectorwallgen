@@ -71,7 +71,16 @@ def run_cli_mode(args):
             print("  [WARN] No monitor layout detected; rendering a single image.", file=sys.stderr)
 
     dirs = ensure_output_subdirs(out_dir)
-    if color_mode == "all":
+    pair_keys = None
+    if getattr(args, "pair", False):
+        from .themepair import pair_for
+        base_key = color_mode if color_mode in all_themes else "sol"
+        pair_keys = pair_for(base_key, all_themes)
+        color_mode = "pair"
+        print(f"  [PAIR] light: {pair_keys[0]}  dark: {pair_keys[1]}")
+    if pair_keys:
+        selected = {k: all_themes[k] for k in pair_keys}
+    elif color_mode == "all":
         selected = {k: all_themes[k] for k in ("sol", "midsol", "midluna", "luna")}
     elif color_mode == "curated":
         selected = {k: all_themes[k] for k in ("parchment", "noir", "nordic", "terracotta")}
@@ -99,6 +108,7 @@ def run_cli_mode(args):
     suffix = resolve_output_suffix(dirs, prefix, list(selected.keys()))
 
     last_png = None
+    pngs = {}
     last_job = None
     last_parts = []
     for name, palette in selected.items():
@@ -138,6 +148,7 @@ def run_cli_mode(args):
                 text=True, timeout=180)
             print(f"  [PNG]  {png_path}")
             last_png = png_path
+            pngs[name] = png_path
             if monitors:
                 from .monitors import split_by_monitors
                 last_parts = split_by_monitors(png_path, monitors)
@@ -152,6 +163,15 @@ def run_cli_mode(args):
             print(f"  [WARN] Saved SVG ({svg_path}), but 'rsvg-convert' is missing.", file=sys.stderr)
         except subprocess.CalledProcessError as err:
             print(f"  [ERR] rsvg-convert: {(err.stderr or '').strip()}", file=sys.stderr)
+
+    if args.auto_wallpaper and pair_keys and all(k in pngs for k in pair_keys):
+        from .themepair import apply_theme_pair
+        try:
+            how = apply_theme_pair(pngs[pair_keys[0]], pngs[pair_keys[1]])
+            print(f"  [DESK] Light/dark pair set ({how})")
+        except Exception as exc:
+            print(f"  [WARN] Light/dark pair failed: {exc}", file=sys.stderr)
+        return
 
     if args.auto_wallpaper and getattr(args, "live", False) and last_job:
         from .livewall import render_live_loop, start_live_wallpaper, live_size
@@ -172,6 +192,10 @@ def run_cli_mode(args):
 
     if args.auto_wallpaper and last_png:
         try:
+            from .themepair import stop_theme_pair
+            from .livewall import stop_live_wallpaper
+            stop_theme_pair()
+            stop_live_wallpaper()
             if monitors:
                 from .monitors import set_span_wallpaper
                 how = set_span_wallpaper(last_png, last_parts)

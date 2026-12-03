@@ -53,6 +53,13 @@ def main():
     parser.add_argument("--monitors", action="store_true",
                         help="Detect the monitor layout, render one continuous panorama at its size "
                              "and give every monitor its own slice (overrides --width/--height/--split)")
+    pair = parser.add_argument_group("light/dark pair")
+    pair.add_argument("--pair", action="store_true",
+                      help="With --auto-wallpaper: render a light and a dark version and let the desktop "
+                           "switch between them with the system colour scheme")
+    pair.add_argument("--pair-watch", nargs=2, metavar=("LIGHT", "DARK"),
+                      help="Follow the colour scheme with two existing PNGs (runs until stopped)")
+    pair.add_argument("--pair-stop", action="store_true", help="Stop following the colour scheme and exit")
     parser.add_argument("--signature", default="", help="Custom HUD footer signature text")
     parser.add_argument("--width", type=int, default=5120, help="Image width in pixels")
     parser.add_argument("--height", type=int, default=2880, help="Image height in pixels")
@@ -68,7 +75,7 @@ def main():
     parser.add_argument("--no-clock", action="store_true", help="HTML5: hide the clock HUD")
     parser.add_argument("--html-only", metavar="SVG",
                         help="Convert an existing SVG into an HTML5 live wallpaper and exit")
-    live = parser.add_argument_group("live animated wallpaper (v16.3)")
+    live = parser.add_argument_group("live animated wallpaper")
     live.add_argument("--live", action="store_true",
                       help="With --auto-wallpaper: render a seamless video loop and play it as the wallpaper")
     live.add_argument("--live-seconds", type=float, default=18.0, help="Loop length in seconds (4-60)")
@@ -96,6 +103,18 @@ def main():
 
     if args.lang in i18n.LANG_CHOICES:
         i18n.set_lang(args.lang)
+
+    if args.pair_stop or args.pair_watch:
+        from vwg import themepair
+        if args.pair_stop:
+            print("[PAIR] stopped" if themepair.stop_theme_pair() else "[PAIR] no watcher was running")
+            return
+        light, dark = (os.path.abspath(os.path.expanduser(p)) for p in args.pair_watch)
+        try:
+            themepair.watch(light, dark)
+        except KeyboardInterrupt:
+            pass
+        return
 
     if args.live_stop or args.live_play:
         from vwg.livewall import stop_live_wallpaper, start_live_wallpaper

@@ -25,11 +25,12 @@ Procedural 5K/8K vector and live HTML5 wallpaper studio for Linux. Generates cri
   - Optional `systemd --user` hourly timer to automatically rotate wallpapers through the solar cycle (`SOL` → `MIDSOL` → `MIDLUNA` → `LUNA`).
 - **Bilingual Interface (PL / EN):** Instant live language switcher in the GUI and `--lang pl|en` CLI flag, plus Bash/Zsh tab completions and a `man` page.
 
-## What's new in v16.3 (unreleased, on `main`)
+## What's new in v16.3
 
 - **Live animated wallpaper.** The new **Live** button on the stage (and `--live` on the command line) renders the current scene as a seamless video loop and plays it behind your desktop icons. See [Live animated wallpaper](#live-animated-wallpaper).
 - **Live preview while you drag.** Simulation drive, stroke width, symmetry, mood and every FX toggle now re-render the picture on the stage as you change them, without the render overlay. The engine's raw design is cached, so only the simulation drive, post-processing and rasterisation run again, and changes made during a render are merged into the next one. (Colour grading was already live.)
 - **Real multi-monitor spans.** The new **Auto** choice next to 1×/2×/3× (and `--monitors` on the command line) detects your monitor layout (Hyprland, Sway, KDE Plasma, or RandR/xrandr on X11 and XWayland), sizes the canvas to the whole layout and cuts the panorama along the real monitor rectangles, so the picture runs continuously across screens of different sizes, rotations and offsets. **Set wallpaper** then gives every monitor its own slice (KDE per screen, swww/hyprpaper/swaybg per output, feh per screen), or uses GNOME/Cinnamon's native *spanned* mode.
+- **Light/dark wallpaper pair.** **Render pair** (Automate page) and `--pair` render the same recipe with a light and a dark palette (SOL/LUNA, MIDSOL/MIDLUNA, PARCHMENT/NOIR, ...) and let the wallpaper follow the system colour scheme: natively on GNOME (`picture-uri` / `picture-uri-dark`) and KDE Plasma (a wallpaper package with `images` and `images_dark`); elsewhere a small watcher reads the XDG portal colour scheme (or the clock) and swaps the picture. `--pair-stop` stops it.
 - **Fixed kaleidoscopes.** `kaleido-6/8/12` left an empty wedge near the canvas edge, because the mirrored source slice ran out of artwork before the corners. The source wedge now sits on the canvas's long axis and is scaled just enough to reach every corner, in landscape and portrait.
 
 ## What's new in v16.2
@@ -73,16 +74,16 @@ Procedural 5K/8K vector and live HTML5 wallpaper studio for Linux. Generates cri
 
 ## Project Structure
 
-VectorWallGen v16.2 is organized into a modular Python package (`vwg/`) with a lightweight entry point (`ultimatum_studio.py`), making it straightforward to add new generative engines, palettes, or desktop integrations:
+VectorWallGen v16.3 is organized into a modular Python package (`vwg/`) with a lightweight entry point (`ultimatum_studio.py`), making it straightforward to add new generative engines, palettes, or desktop integrations:
 
 ```text
 vectorwallgen/
 ├── ultimatum_studio.py       # Lightweight CLI & GUI entry point
-├── install.sh                # Distribution-aware Linux installer, upgrade sync & XDG/KDE cache refresh (v16.2)
+├── install.sh                # Distribution-aware Linux installer, upgrade sync & XDG/KDE cache refresh (v16.3)
 ├── LICENSE                   # GNU General Public License v3.0
 ├── README.md                 # Project documentation
 └── vwg/
-    ├── __init__.py           # Package metadata and version constants (v16.2)
+    ├── __init__.py           # Package metadata and version constants (v16.3)
     ├── i18n.py               # PL/EN localization dictionaries and translation helpers
     ├── palettes.py           # 24 curated palettes, custom RGB builder, and starter presets
     ├── catalog.py            # Bilingual catalog metadata for all 76 generative engines
@@ -91,6 +92,7 @@ vectorwallgen/
     ├── postprocess.py        # Symmetries (incl. kaleido-12/spiral-4/radial-echo), moods & optical SVG filters
     ├── live_html.py          # HTML5 live wallpaper export (animations, clock/solar HUD, shortcuts)
     ├── monitors.py           # Monitor layout detection (hyprctl/swaymsg/kscreen-doctor/xrandr) and continuous spans
+    ├── themepair.py          # Light/dark wallpaper pairs following the system colour scheme
     ├── livewall.py           # Live animated desktop wallpaper: seamless video loops + mpvpaper/swww/xwinwrap players
     ├── system_io.py          # Wayland/X11 wallpaper setters, multi-monitor split, systemd timer & PNG recipes
     ├── engines_sci.py        # Scientific, cartographic, and engineering engines (SCI)
@@ -103,7 +105,7 @@ vectorwallgen/
     ├── render_worker.py      # Process-pool render jobs (generate -> simulate -> post-process -> PNG)
     ├── theme.py              # SOL (light) and LUNA (dark) interface design tokens
     ├── uikit.py              # Anti-aliased canvas UI kit: buttons, segmented, chips, toggles, sliders, lists, one animation clock
-    ├── gui.py                # Tkinter studio GUI (v16.2): icon rail, card inspector, glass toolbars, viewport preview, live grading & A/B view
+    ├── gui.py                # Tkinter studio GUI (v16.3): icon rail, card inspector, glass toolbars, viewport preview, live grading & A/B view
     └── cli.py                # Interactive terminal CLI and headless auto-wallpaper runner
 ```
 
@@ -181,4 +183,4 @@ no credits, its fully vibe-coded
 ## Contributors
 
 - **[@aluisaxx](https://github.com/aluisaxx)**: author and maintainer
-- **Claude** (Anthropic): co-developer of v15.0 to v16.2 (simulation engines and driver, colour grading, SOL/LUNA GUI rework, v16.1 interface rewrite, v16.2 preview and recipes, bug fixes)
+- **Claude** (Anthropic): co-developer of v15.0 to v16.3 (simulation engines and driver, colour grading, SOL/LUNA GUI rework, v16.1 interface rewrite, v16.2 preview and recipes, v16.3 live wallpaper, monitor spans and light/dark pairs, bug fixes)
