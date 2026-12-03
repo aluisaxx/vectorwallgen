@@ -3,7 +3,7 @@ set -euo pipefail
 
 APP_ID="vectorwallgen"
 APP_NAME="VectorWallGen"
-APP_VERSION="12.0"
+APP_VERSION="13.0"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 INSTALL_DIR="$HOME/.local/share/$APP_ID"
@@ -118,6 +118,10 @@ install_app() {
     mkdir -p "$INSTALL_DIR" "$BIN_DIR" "$APPS_DIR" "$ICON_DIR" "$MAN_DIR" "$BASH_COMP_DIR" "$ZSH_COMP_DIR"
     mkdir -p "$WALL_DIR/html" "$WALL_DIR/png" "$WALL_DIR/svg"
     cp "$SCRIPT_DIR/ultimatum_studio.py" "$INSTALL_DIR/ultimatum_studio.py"
+    rm -rf "$INSTALL_DIR/vwg"
+    if [[ -d "$SCRIPT_DIR/vwg" ]]; then
+        cp -r "$SCRIPT_DIR/vwg" "$INSTALL_DIR/vwg"
+    fi
     chmod +x "$INSTALL_DIR/ultimatum_studio.py"
 
     echo "[3/6] Creating terminal commands in $BIN_DIR..."

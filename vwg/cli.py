@@ -1,0 +1,131 @@
+import datetime
+import os
+import random
+import subprocess
+import sys
+from .i18n import tr
+from .palettes import build_unified_palettes
+from .engines_3d_pro import get_all_renderers
+from .postprocess import postprocess_svg_file, export_animated_html
+from .system_io import (
+    ensure_output_subdirs, resolve_output_suffix, split_panorama_png,
+    set_linux_wallpaper
+)
+
+def run_cli_mode(args):
+    all_themes = build_unified_palettes()
+
+    if args.auto_wallpaper:
+        hour = datetime.datetime.now().hour
+        auto_theme = "sol" if 9 <= hour < 16 else (
+            "midsol" if 16 <= hour < 20 else (
+                "midluna" if 20 <= hour < 23 or 5 <= hour < 9 else "luna"))
+        if args.mode == "auto":
+            color_mode = auto_theme
+        elif args.mode == "custom":
+            print(tr("cli_custom_unsupported"))
+            color_mode = "sol"
+        else:
+            color_mode = args.mode
+        width, height = args.width, args.height
+        seed = args.seed if args.seed > 0 else random.randint(100000, 999999)
+        mode_type = args.type
+        out_dir = os.path.expanduser(args.out)
+        keep_svg = not args.no_svg
+        export_html = not args.no_html
+    else:
+        print("===================================================")
+        print(f"  {tr('cli_header')}")
+        print("===================================================")
+        mode_type = input(tr("cli_prompt_engine")).strip().lower() or "map"
+        color_mode = input(tr("cli_prompt_palette")).strip().lower() or "all"
+        try:
+            width = int(input(tr("cli_prompt_width")).strip() or "5120")
+        except ValueError:
+            width = 5120
+        try:
+            height = int(input(tr("cli_prompt_height")).strip() or "2880")
+        except ValueError:
+            height = 2880
+        try:
+            seed = int(input(tr("cli_prompt_seed")).strip() or str(random.randint(100000, 999999)))
+        except ValueError:
+            seed = random.randint(100000, 999999)
+        out_dir = os.path.expanduser(input(tr("cli_prompt_out")).strip() or "~/.Pictures/Wallpapers")
+        keep_svg, export_html = True, True
+        if color_mode == "custom":
+            print(tr("cli_custom_unsupported"))
+            color_mode = "sol"
+
+    dirs = ensure_output_subdirs(out_dir)
+    if color_mode == "all":
+        selected = {k: all_themes[k] for k in ("sol", "midsol", "midluna", "luna")}
+    elif color_mode == "curated":
+        selected = {k: all_themes[k] for k in ("parchment", "noir", "nordic", "terracotta")}
+    elif color_mode == "all-24":
+        selected = dict(all_themes)
+    else:
+        selected = {color_mode: all_themes.get(color_mode, all_themes["sol"])}
+
+    renderers = get_all_renderers(gpx_path=args.gpx)
+    if mode_type not in renderers:
+        print(tr("cli_unknown_engine", engine=mode_type), file=sys.stderr)
+        sys.exit(1)
+
+    sci_modes = ("map", "city", "world", "astro", "circuit", "abyss", "orbital",
+                 "quantum", "mycelium", "gravity", "chrono", "seismo", "cybernet", "biolume", "cymatics", "topo_classic")
+    if mode_type in sci_modes:
+        series_prefix = "carto"
+    elif mode_type in ("lorenz3d", "klein3d", "iso3d", "dla", "lenia"):
+        series_prefix = "dim3d"
+    else:
+        series_prefix = "aetheria"
+    prefix = f"{series_prefix}-{mode_type}"
+    suffix = resolve_output_suffix(dirs, prefix, list(selected.keys()))
+
+    last_png = None
+    for name, palette in selected.items():
+        pal_copy = dict(palette)
+        if getattr(args, "signature", ""):
+            pal_copy["label"] = f"{args.signature} // {pal_copy['name']}"
+        base_name = f"{prefix}-{name}{suffix}"
+        svg_path = os.path.join(dirs["svg"], f"{base_name}.svg")
+        png_path = os.path.join(dirs["png"], f"{base_name}.png")
+        html_path = os.path.join(dirs["html"], f"{base_name}.html")
+
+        renderers[mode_type](width, height, seed, pal_copy, svg_path)
+        postprocess_svg_file(svg_path, symmetry=args.symmetry, mood=args.mood)
+
+        if export_html:
+            try:
+                export_animated_html(svg_path, html_path,
+                                     f"{mode_type.upper()} // {name.upper()}", pal_copy)
+                print(f"  [HTML] {html_path}")
+            except Exception as exc:
+                print(f"  [WARN] HTML export failed: {exc}", file=sys.stderr)
+
+        try:
+            subprocess.run(
+                ["rsvg-convert", "--unlimited", "-w", str(width), "-h", str(height),
+                 svg_path, "-o", png_path],
+                check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                text=True, timeout=180)
+            print(f"  [PNG]  {png_path}")
+            last_png = png_path
+            if getattr(args, "split", 1) > 1:
+                for sp in split_panorama_png(png_path, args.split):
+                    print(f"  [SPAN] {sp}")
+            if not keep_svg and os.path.exists(svg_path):
+                os.remove(svg_path)
+        except FileNotFoundError:
+            print(f"  [WARN] Saved SVG ({svg_path}), but 'rsvg-convert' is missing.", file=sys.stderr)
+        except subprocess.CalledProcessError as err:
+            print(f"  [ERR] rsvg-convert: {(err.stderr or '').strip()}", file=sys.stderr)
+
+    if args.auto_wallpaper and last_png:
+        try:
+            set_linux_wallpaper(last_png)
+            print(f"  [DESK] Wallpaper set: {last_png}")
+        except Exception as exc:
+            print(f"  [WARN] Set wallpaper failed: {exc}", file=sys.stderr)
+
