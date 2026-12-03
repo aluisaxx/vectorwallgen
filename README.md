@@ -30,6 +30,7 @@ Procedural 5K/8K vector and live HTML5 wallpaper studio for Linux. Generates cri
 - **Look: Pattern, Hybrid or Simulation.** A new switch at the top of the Simulation drive card (and `--sim-look` on the command line) chooses how the simulation is allowed to move the picture. **Pattern** keeps the engine's design exactly as drawn. **Hybrid** lets only the broad swell of the simulation move the corners, so lines stay straight, shapes stay joined and nearly square, and the whole design gently breathes. **Simulation** lets the flow bend the shapes (marbling, gravity). **Auto** (the default) uses Hybrid for the geometric engines (circuit, Bauhaus, city, Penrose and the rest of the wave-driven group) and Simulation for the others. The choice is saved with presets and PNG recipes and also applies to live wallpapers.
 - **Straight traces in circuit and friends.** Straight runs drawn as many short steps now move as one segment, so long traces and walls no longer turn into zigzags.
 - **The classic L-system trees are back (83 engines).** The new `canopy` engine draws the stochastic Lindenmayer trees from before v16.0: straight branches, blossoms at the tips and three crowns side by side. A light wind load bends slender twigs more than thick trunks. `lsystem` keeps the space-colonisation trees.
+- **Remove a GPX track.** After **Load GPX**, a **✕** button next to it removes the track, and the map engine goes back to its own terrain.
 
 ## What's new in v17.0
 

@@ -715,5 +715,8 @@ STRINGS["en"].update({
     "tip_sim_look": "Auto: hybrid for geometric engines, simulation for the rest",
 })
 
+STRINGS["pl"].update({"tip_gpx_clear": "Usu\u0144 \u015blad GPX z mapy", "toast_gpx_cleared": "\u015alad GPX usuni\u0119ty"})
+STRINGS["en"].update({"tip_gpx_clear": "Remove the GPX track from the map", "toast_gpx_cleared": "GPX track removed"})
+
 CONFIG_DIR = os.path.expanduser("~/.config/vectorwallgen")
 STATE_FILE = os.path.join(CONFIG_DIR, "state.json")

@@ -687,6 +687,8 @@ class Studio2026GUI(tk.Tk):
         gpx.pack(fill="x", pady=(10, 0))
         self.gpx_lbl = self._label(gpx, self._gpx_text(), muted=True, size=9)
         self.gpx_lbl.pack(side="left", fill="x", expand=True)
+        self.gpx_clear_btn = Button(gpx, "✕", variant="outline", height=28, font=F(9), command=self._clear_gpx,
+                                    tip=lambda: tr("tip_gpx_clear"))
         Button(gpx, tr("gpx_btn2"), variant="outline", height=28, font=F(9),
                command=self._browse_gpx).pack(side="right")
         self._refresh_engine_list()
@@ -1601,7 +1603,15 @@ class Studio2026GUI(tk.Tk):
         if chosen:
             self.gpx_file_path = chosen
             self.gpx_lbl.configure(text=self._gpx_text(), fg=self.c_ok)
+            self.gpx_clear_btn.pack(side="right", padx=(6, 0))
             self._select_engine("map")
+
+    def _clear_gpx(self):
+        """Forget the loaded track: the map engine goes back to its own terrain."""
+        self.gpx_file_path = ""
+        self.gpx_lbl.configure(text=self._gpx_text(), fg=self.c_muted)
+        self.gpx_clear_btn.pack_forget()
+        self._toast(tr("toast_gpx_cleared"), "info")
 
     def _preset_dict(self):
         return {
