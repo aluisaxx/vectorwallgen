@@ -673,34 +673,76 @@ def gen_circle_pack(W, H, seed, pal, out_svg):
 
 # ----------------------------------------------------------------------------- 7. Dunes
 
+def _werner_dunes(n, seed, steps=700, hop=3, p_sand=0.6, p_bare=0.4, sand=3.0):
+    """Werner (1995) sand-slab model on a periodic n x n bed, wind along +x.
+
+    Slabs are eroded, saltate `hop` cells downwind and settle with a probability that is higher
+    on sand than on bare ground; lee-side shadow zones trap every slab, and avalanching keeps
+    slopes below the angle of repose. Transverse dunes self-organise and coarsen over time.
+    """
+    r = np.random.default_rng(seed)
+    h = (np.full((n, n), sand) + (r.random((n, n)) < 0.5)).astype(np.int32)
+    t = 0.6
+    for _ in range(steps):
+        sh = np.roll(h, 1, 1) - t
+        for _k in range(12):
+            sh = np.maximum(sh, np.roll(sh, 1, 1) - t)
+        shadow = sh > h
+        ys, xs = np.nonzero((r.random((n, n)) < 0.12) & (h > 0) & ~shadow)
+        h[ys, xs] -= 1
+        for _hop in range(30):
+            if not len(xs):
+                break
+            xs = (xs + hop) % n
+            dep = shadow[ys, xs] | (r.random(len(xs)) < np.where(h[ys, xs] > 0, p_sand, p_bare))
+            np.add.at(h, (ys[dep], xs[dep]), 1)
+            xs, ys = xs[~dep], ys[~dep]
+        if len(xs):
+            np.add.at(h, (ys, xs), 1)
+        for _a in range(3):
+            for ax, sgn in ((1, 1), (1, -1), (0, 1), (0, -1)):
+                d = (h - np.roll(h, sgn, ax)) > 2
+                h -= d
+                h += np.roll(d, -sgn, ax)
+    return h.astype(np.float64)
+
+
 def gen_dunes(W, H, seed, pal, out_svg):
-    """Aeolian barchan / transverse dunes: wind-aligned asymmetric ridges, hypsometric bands."""
+    """Aeolian dune field grown by the Werner sand-slab simulation (saltation, shadow zones, avalanches)."""
     rng = random.Random(seed)
-    c = CanvasComposer(W, H, seed, pal, "lab", "AEOLIAN DUNE FIELD // TRANSVERSE BARCHANS",
-                       "WIND-SHEAR RIDGE MODEL // SLIP-FACE 34°")
+    c = CanvasComposer(W, H, seed, pal, "lab", "AEOLIAN DUNE FIELD // WERNER SAND-SLAB SIMULATION",
+                       "SALTATION + LEE SHADOW + AVALANCHE @ 34°")
     sc = c.sc
     gw, gh = _sim_dims(c, 300 if HAS_NUMPY else 150)
     wind = rng.uniform(-0.5, 0.5)
     wx, wy = math.cos(wind), math.sin(wind)
-    wl = rng.uniform(5.0, 9.0)
-    warp = rng.uniform(0.6, 1.4)
-
-    def height(i, j):
-        u, v = i / gw * (gw / gh), j / gh
-        n = fbm_2d(u * 2.5, v * 2.5, seed, 4)
-        along = (u * wx + v * wy) * wl * math.pi * 2 + n * warp * 6.0
-        phase = (along / (2 * math.pi)) % 1.0
-        saw = phase / 0.72 if phase < 0.72 else (1.0 - phase) / 0.28  # gentle stoss, steep lee
-        crest_mod = 0.55 + 0.45 * fbm_2d(u * 1.4 + 9, v * 6.0, seed + 3, 3)
-        return saw * crest_mod + n * 0.35
 
     if HAS_NUMPY:
+        n = 200
+        bed = _werner_dunes(n, seed, steps=rng.randint(480, 640), sand=rng.uniform(2.5, 4.0))
+        bed = _box_blur(bed, 1)
+        # sample the periodic bed rotated into the wind direction
+        zoom = n / (gw * rng.uniform(0.75, 1.0))
         jj, ii = np.mgrid[0:gh, 0:gw].astype(np.float64)
-        vec = np.vectorize(height)
-        grid = vec(ii, jj)
+        u = (ii * wx + jj * wy) * zoom
+        v = (-ii * wy + jj * wx) * zoom
+        x0, y0 = np.floor(u).astype(np.int64), np.floor(v).astype(np.int64)
+        fx, fy = u - x0, v - y0
+        x0, y0 = x0 % n, y0 % n
+        x1, y1 = (x0 + 1) % n, (y0 + 1) % n
+        grid = ((bed[y0, x0] * (1 - fx) + bed[y0, x1] * fx) * (1 - fy)
+                + (bed[y1, x0] * (1 - fx) + bed[y1, x1] * fx) * fy)
         grid = (grid - grid.min()) / (grid.max() - grid.min() + 1e-9)
-        grid = _box_blur(grid).tolist()
+        grid = grid.tolist()
     else:
+        wl = rng.uniform(5.0, 9.0)
+
+        def height(i, j):
+            u, v = i / gw * (gw / gh), j / gh
+            nz = fbm_2d(u * 2.5, v * 2.5, seed, 4)
+            phase = (((u * wx + v * wy) * wl * math.pi * 2 + nz * 6.0) / (2 * math.pi)) % 1.0
+            saw = phase / 0.72 if phase < 0.72 else (1.0 - phase) / 0.28
+            return saw * 0.8 + nz * 0.35
         grid = [[height(i, j) for i in range(gw)] for j in range(gh)]
         lo = min(min(r) for r in grid)
         hi = max(max(r) for r in grid)

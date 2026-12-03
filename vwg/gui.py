@@ -9,7 +9,7 @@ import subprocess
 import tempfile
 import threading
 import time
-from math import sin as math_sin
+from math import cos as math_cos, sin as math_sin
 import tkinter as tk
 from tkinter import colorchooser, filedialog, messagebox, ttk
 
@@ -36,11 +36,15 @@ from .system_io import (
     install_systemd_diurnal_timer, remove_systemd_diurnal_timer,
     is_systemd_timer_active, set_linux_wallpaper, copy_png_to_clipboard
 )
-from .widgets import HoverTooltip, PillButton, ShimmerBar, ToastStack, Tween, lerp_hex, ease_in_out
+from .widgets import (HoverTooltip, PillButton, ShimmerBar, ToastStack, Tween, lerp_hex, ease_in_out,
+                      ease_out_cubic, ChipToggle, Switch, Slider)
+from . import theme as ui_theme
+from .simdrive import SIM_DRIVE_DEFAULT, sim_mode_for
 
 class Studio2026GUI(tk.Tk):
     def __init__(self):
         self.ui_scale = 1.15
+        self.ui_theme_name = ui_theme.DEFAULT_THEME
         super().__init__(className="vectorwallgen")
         try:
             _ico = os.path.expanduser("~/.local/share/vectorwallgen/icon.png")
@@ -57,6 +61,8 @@ class Studio2026GUI(tk.Tk):
                 _saved_lang = _st.get("lang")
                 if _saved_lang in i18n.LANG_CHOICES:
                     i18n.set_lang(_saved_lang)
+                if _st.get("ui_theme") in ui_theme.THEMES:
+                    self.ui_theme_name = _st["ui_theme"]
         except Exception:
             pass
 
@@ -69,23 +75,8 @@ class Studio2026GUI(tk.Tk):
         self.geometry(f"{win_w}x{win_h}+{max(0, (scr_w - win_w) // 2)}+{max(0, (scr_h - win_h) // 3)}")
         self.minsize(min(1180, win_w), min(720, win_h))
 
-        # 2026 Obsidian Glass / Studio Color Tokens
-        self.c_bg = "#090C12"
-        self.c_panel = "#101520"
-        self.c_card = "#171E2E"
-        self.c_card_hover = "#202A40"
-        self.c_card_active = "#26334D"
-        self.c_border = "#28334A"
-        self.c_fg = "#F4F7FB"
-        self.c_muted = "#8E9EB8"
-        self.c_accent = "#F0B43C"
-        self.c_accent_fg = "#090C12"
-        self.c_sci = "#38BDF8"
-        self.c_art = "#F472B6"
-        self.c_3d = "#34D399"
-        self.c_pro = "#FB923C"
-        self.c_set = "#A78BFA"
-        self.c_ok = "#34D399"
+        # SOL (light) / LUNA (dark) design tokens
+        self._apply_theme_tokens(self.ui_theme_name)
 
         self.configure(bg=self.c_bg)
 
@@ -156,12 +147,18 @@ class Studio2026GUI(tk.Tk):
         self.keep_svg_var = tk.BooleanVar(value=True)
         self.duotone_var = tk.BooleanVar(value=False)
         self.paper_var = tk.BooleanVar(value=False)
+        self.res_var = tk.StringVar(value="")
+        self.sim_drive_var = tk.DoubleVar(value=SIM_DRIVE_DEFAULT)
         self.grade_vars = {k: tk.DoubleVar(value=0.0) for k in
                            ("exposure", "contrast", "saturation", "hue_shift", "temperature", "bloom")}
         self.cat_filter_var = tk.StringVar(value="ALL")
         self.search_var = tk.StringVar()
         self.lang_var = tk.StringVar(value=i18n.get_lang())
+        self.theme_var = tk.StringVar(value=self.ui_theme_name)
+        self.tab_var = tk.StringVar(value="studio")
+        self.zoom_var = tk.StringVar(value="1.0")
         self.search_var.trace_add("write", self._on_search_change)
+        self.sim_drive_var.trace_add("write", lambda *_a: self._update_sim_hint())
 
         # Widget registries for non-destructive i18n
         self.engine_cards = {}
@@ -177,6 +174,7 @@ class Studio2026GUI(tk.Tk):
         self.mood_rbs = {}
         self.fx_chks = []
         self.sec_lbls = {}
+        self.theme_btns = {}
 
         self._setup_ttk_styles()
         self._build_layout()
@@ -213,6 +211,94 @@ class Studio2026GUI(tk.Tk):
         shutdown_pool()
         shutil.rmtree(self._tmpdir, ignore_errors=True)
         self.destroy()
+
+    # ------------------------------------------------------------------ SOL / LUNA theming
+    def _apply_theme_tokens(self, name):
+        t = ui_theme.set_current(name)
+        self.ui_theme_name = name if name in ui_theme.THEMES else ui_theme.DEFAULT_THEME
+        self.c_bg, self.c_panel, self.c_card = t["bg"], t["panel"], t["card"]
+        self.c_card_hover, self.c_card_active, self.c_border = t["card_hover"], t["card_active"], t["border"]
+        self.c_fg, self.c_muted, self.c_faint = t["fg"], t["muted"], t["faint"]
+        self.c_accent, self.c_accent_fg, self.c_accent_hover = t["accent"], t["accent_fg"], t["accent_hover"]
+        self.c_sci, self.c_art, self.c_3d, self.c_pro, self.c_set = t["sci"], t["art"], t["d3"], t["pro"], t["set"]
+        self.c_ok, self.c_ok_hover, self.c_stage, self.c_track = t["ok"], t["ok_hover"], t["stage"], t["track"]
+
+    def _set_ui_theme(self, name):
+        """Switch SOL/LUNA live: fade the window out, rebuild every widget with new tokens, fade in."""
+        if name == self.ui_theme_name or name not in ui_theme.THEMES or getattr(self, "_theme_busy", False):
+            self.theme_var.set(self.ui_theme_name)
+            return
+        if self.is_busy:
+            self.theme_var.set(self.ui_theme_name)
+            self.toasts.show(tr("toast_theme_busy"), "info", ms=1800)
+            return
+        self.theme_var.set(name)
+        self._theme_busy = True
+        self._save_app_state()
+        try:
+            alpha_ok = float(self.attributes("-alpha")) > 0
+        except tk.TclError:
+            alpha_ok = False
+
+        def set_alpha(a):
+            if alpha_ok:
+                try:
+                    self.attributes("-alpha", a)
+                except tk.TclError:
+                    pass
+
+        def rebuild():
+            self._apply_theme_tokens(name)
+            self._rebuild_ui()
+            Tween(self, 260, lambda t: set_alpha(0.25 + 0.75 * t), done=finish)
+
+        def finish():
+            set_alpha(1.0)
+            self._theme_busy = False
+            self.toasts.show(tr("toast_theme", name=ui_theme.CURRENT["name"]), "ok", ms=1600)
+
+        Tween(self, 170, lambda t: set_alpha(1.0 - 0.75 * t), ease=ease_in_out, done=rebuild)
+
+    def _rebuild_ui(self):
+        """Destroy and rebuild the whole widget tree, keeping all Tk variables and session state."""
+        tab = self.active_tab
+        try:
+            log_text = self.log_box.get("1.0", "end-1c")
+        except tk.TclError:
+            log_text = ""
+        for w in list(self.winfo_children()):
+            if isinstance(w, tk.Toplevel):
+                continue
+            w.destroy()
+        for reg in (self.engine_cards, self.palette_cards, self.custom_btns, self.lang_btns, self.tab_btns,
+                    self.tab_frames, self.cat_rbs, self.res_btns, self.split_rbs, self.sym_rbs, self.mood_rbs,
+                    self.sec_lbls, self.theme_btns):
+            reg.clear()
+        self.fx_chks = []
+        self._tab_indicator = None
+        self._overlay_job = None
+        self._preview_cache.clear()
+        self._shown_pil = None
+        self.configure(bg=self.c_bg)
+        self._setup_ttk_styles()
+        self._build_layout()
+        self._load_app_state()
+        self.active_tab = tab
+        self._switch_tab(tab, animate=False)
+        # restore the session filmstrip and enabled actions
+        items, self.history_items, self.history_thumbs = self.history_items, [], []
+        for it in items[-12:]:
+            pil = getattr(it.get("img"), "_pil_src", None)
+            if pil is not None:
+                self._add_history_thumb(it["engine"], it["palette"], it["seed"], it["svg"], pil)
+        if self.last_final_png:
+            for b in (self.btn_open_file, self.btn_copy_clip, self.btn_set_wall):
+                b.set_state("normal")
+        if self.last_html_path:
+            self.btn_open_html.set_state("normal")
+        if log_text:
+            self._log(log_text)
+        self.after(60, self._redraw_preview_canvas)
 
     def _setup_ttk_styles(self):
         style = ttk.Style(self)
@@ -320,6 +406,8 @@ class Studio2026GUI(tk.Tk):
                 "paper": self.paper_var.get(),
                 "grade": {k: round(v.get(), 3) for k, v in self.grade_vars.items()},
                 "active_tab": self.active_tab,
+                "ui_theme": self.ui_theme_name,
+                "sim_drive": round(float(self.sim_drive_var.get()), 3),
             }
             with open(STATE_FILE, "w", encoding="utf-8") as fh:
                 json.dump(state, fh, indent=2)
@@ -341,7 +429,7 @@ class Studio2026GUI(tk.Tk):
                 for k, hex_val in self.custom_colors.items():
                     if k in self.custom_btns:
                         btn, lbl_key = self.custom_btns[k]
-                        btn.configure(text=f"{tr(lbl_key)}\n{hex_val}", bg=hex_val, fg=self._contrast_fg(hex_val))
+                        self._paint_swatch(btn, lbl_key, hex_val)
             self.width_var.set(str(st.get("width", "5120")))
             self.height_var.set(str(st.get("height", "2880")))
             self.split_var.set(int(st.get("split_cols", 1)))
@@ -365,6 +453,7 @@ class Studio2026GUI(tk.Tk):
             self.keep_svg_var.set(bool(st.get("keep_svg", True)))
             self.duotone_var.set(bool(st.get("duotone", False)))
             self.paper_var.set(bool(st.get("paper", False)))
+            self.sim_drive_var.set(float(st.get("sim_drive", SIM_DRIVE_DEFAULT)))
             for k, v in (st.get("grade") or {}).items():
                 if k in self.grade_vars:
                     self.grade_vars[k].set(float(v))
@@ -391,12 +480,7 @@ class Studio2026GUI(tk.Tk):
         self.title(tr("app_title"))
         self.tagline_lbl.configure(text=tr("tagline"))
 
-        for l_key, btn in self.lang_btns.items():
-            is_active = (l_key == i18n.get_lang())
-            btn.set_colors(
-                bg_color=(self.c_accent if is_active else self.c_card),
-                fg_color=(self.c_accent_fg if is_active else self.c_muted),
-            )
+        self.lang_var.set(i18n.get_lang())
 
         for t_key, (btn, str_key) in self.tab_btns.items():
             btn.set_text(tr(str_key))
@@ -422,22 +506,24 @@ class Studio2026GUI(tk.Tk):
             self.gpx_lbl.configure(text=tr("gpx_loaded", name=os.path.basename(self.gpx_file_path)))
         else:
             self.gpx_lbl.configure(text=tr("gpx_none"))
-        self.btn_gpx.configure(text=tr("btn_gpx"))
+        self.btn_gpx.set_text(tr("btn_gpx"))
 
         self.custom_lbl.configure(text=tr("custom_label"))
-        self.btn_random_harmony.configure(text=tr("btn_random_harmony"))
+        self.btn_random_harmony.set_text(tr("btn_random_harmony"))
         for c_key, (btn, lbl_key) in self.custom_btns.items():
             hex_val = self.custom_colors[c_key]
-            btn.configure(text=f"{tr(lbl_key)}\n{hex_val}")
+            btn.set_text(f"{tr(lbl_key)}\n{hex_val}")
 
         for res_key, btn in self.res_btns.items():
-            btn.configure(text=tr(res_key))
+            btn.set_text(tr(res_key))
 
         self.split_lbl.configure(text=tr("split_label"))
         for sp_key, rb in self.split_rbs.items():
             rb.configure(text=tr(sp_key))
 
         self.sig_lbl.configure(text=tr("sig_label"))
+        self.sim_lbl.configure(text=tr("sim_drive_label"))
+        self._update_sim_hint()
 
         self.sym_lbl.configure(text=tr("sym_label"))
         for s_key, rb in self.sym_rbs.items():
@@ -462,7 +548,7 @@ class Studio2026GUI(tk.Tk):
         self.btn_render.set_text(tr("btn_generate"))
 
         for z_key, btn in self.zoom_btns.items():
-            btn.configure(text=tr(z_key))
+            btn.set_text(tr(z_key))
 
         if self.is_busy:
             self.status_badge.configure(text=tr("status_rendering"))
@@ -480,7 +566,7 @@ class Studio2026GUI(tk.Tk):
             lbl.configure(text=tr(lbl_key))
         self.chk_duotone.configure(text=tr("opt_duotone"))
         self.chk_paper.configure(text=tr("opt_paper"))
-        self.btn_grade_reset.configure(text=tr("btn_grade_reset"))
+        self.btn_grade_reset.set_text(tr("btn_grade_reset"))
 
         for key, cat, title_field, _ in PALETTE_CATALOG:
             if key in self.palette_cards:
@@ -493,21 +579,48 @@ class Studio2026GUI(tk.Tk):
             self._redraw_preview_canvas()
 
     def _switch_tab(self, tab_key: str, animate: bool = True):
+        """Page switch: the old page glides out, the new one slides in from the travel direction."""
+        order = ("studio", "comp", "auto")
+        prev = self.active_tab
         self.active_tab = tab_key
+        self.tab_var.set(tab_key)
         self._move_tab_indicator(tab_key, animate)
-        for k, frame in self.tab_frames.items():
-            if k == tab_key:
-                frame.pack(fill="x", expand=True)
-            else:
-                frame.pack_forget()
-        for k, (btn, _) in self.tab_btns.items():
-            is_act = (k == tab_key)
-            btn.set_colors(
-                bg_color=(self.c_accent if is_act else self.c_card),
-                fg_color=(self.c_accent_fg if is_act else self.c_fg),
-                hover_color=("#F6C358" if is_act else self.c_card_hover),
-            )
-        self.insp_canvas.yview_moveto(0.0)
+        if getattr(self, "_page_tween", None) is not None:
+            self._page_tween.cancel()
+            self._page_tween = None
+        cv = self.insp_canvas
+
+        def show_new():
+            for k, frame in self.tab_frames.items():
+                if k == tab_key:
+                    frame.pack(fill="x", expand=True)
+                else:
+                    frame.pack_forget()
+            cv.yview_moveto(0.0)
+            try:
+                self.update_idletasks()   # lay the new page out before it starts moving
+            except tk.TclError:
+                pass
+
+        visible = any(f.winfo_ismapped() for f in self.tab_frames.values())
+        if not animate or prev == tab_key or not visible:
+            show_new()
+            cv.coords(self.insp_window, 0, 0)
+            return
+        direction = 1 if order.index(tab_key) >= order.index(prev if prev in order else "studio") else -1
+        width = max(200, cv.winfo_width())
+
+        def out_step(t):
+            cv.coords(self.insp_window, -direction * width * 0.14 * t, 0)
+
+        def in_phase():
+            show_new()
+
+            def in_step(t):
+                cv.coords(self.insp_window, direction * width * 0.20 * (1 - t), 0)
+            self._page_tween = Tween(self, 260, in_step, ease=ease_out_cubic,
+                                     done=lambda: cv.coords(self.insp_window, 0, 0))
+        self._page_tween = Tween(self, 110, out_step, ease=ease_in_out, done=in_phase)
 
     def _move_tab_indicator(self, tab_key, animate=True):
         ind = getattr(self, "tab_ind_canvas", None)
@@ -559,16 +672,21 @@ class Studio2026GUI(tk.Tk):
         lang_frame = tk.Frame(topbar, bg=self.c_panel)
         lang_frame.pack(side="left", padx=(6, 12))
         for l_key in i18n.LANG_CHOICES:
-            is_active = (l_key == i18n.get_lang())
-            b = PillButton(
-                lang_frame, text=l_key.upper(),
-                bg_color=(self.c_accent if is_active else self.c_card),
-                fg_color=(self.c_accent_fg if is_active else self.c_muted),
-                hover_color=("#F6C358" if is_active else self.c_card_hover),
-                radius=8, height=28, padx=10, font=("Sans", 8, "bold"),
-                command=lambda lk=l_key: self._set_language(lk))
+            b = ChipToggle(lang_frame, text=l_key.upper(), variable=self.lang_var, value=l_key,
+                           height=28, padx=10, command=lambda lk=l_key: self._set_language(lk))
             b.pack(side="left", padx=2)
             self.lang_btns[l_key] = b
+
+        # SOL / LUNA interface theme
+        theme_frame = tk.Frame(topbar, bg=self.c_panel)
+        theme_frame.pack(side="left", padx=(0, 12))
+        for th_key, th_txt in (("sol", "\u2600 SOL"), ("luna", "\u263E LUNA")):
+            b = ChipToggle(theme_frame, text=th_txt, variable=self.theme_var, value=th_key,
+                           accent=(self.c_accent if th_key == "sol" else self.c_set), height=28, padx=11,
+                           command=lambda tk_=th_key: self._set_ui_theme(tk_))
+            b.pack(side="left", padx=2)
+            self.theme_btns[th_key] = b
+            HoverTooltip(b, lambda: tr("tip_theme"))
 
         # Right-side quick actions (modern PillButtons)
         self.btn_folder = PillButton(
@@ -640,13 +758,9 @@ class Studio2026GUI(tk.Tk):
         tab_bar.pack(fill="x", side="top")
         tab_bar.pack_propagate(False)
         for t_key, str_key in (("studio", "tab_studio"), ("comp", "tab_comp"), ("auto", "tab_auto")):
-            tb = PillButton(
-                tab_bar, text=tr(str_key),
-                bg_color=(self.c_accent if t_key == "studio" else self.c_card),
-                fg_color=(self.c_accent_fg if t_key == "studio" else self.c_fg),
-                hover_color=("#F6C358" if t_key == "studio" else self.c_card_hover),
-                radius=9, height=30, padx=12, font=("Sans", 9, "bold"),
-                command=lambda tk_k=t_key: self._switch_tab(tk_k))
+            tb = ChipToggle(tab_bar, text=tr(str_key), variable=self.tab_var, value=t_key,
+                            radius=9, height=30, padx=12, font=("Sans", 9, "bold"),
+                            command=lambda tk_k=t_key: self._switch_tab(tk_k))
             tb.pack(side="left", padx=(0, 6))
             self.tab_btns[t_key] = (tb, str_key)
         self.tab_ind_canvas = tk.Canvas(inspector_wrap, height=3, bg=self.c_bg, highlightthickness=0, bd=0)
@@ -683,7 +797,7 @@ class Studio2026GUI(tk.Tk):
 
         self.btn_render = PillButton(
             action_dock, text=tr("btn_generate"), bg_color=self.c_accent, fg_color=self.c_accent_fg,
-            hover_color="#F7C455", border_color=self.c_accent, height=44, padx=18,
+            hover_color=self.c_accent_hover, border_color=self.c_accent, height=44, padx=18,
             font=("Sans", max(11, int(11.5 * self.ui_scale)), "bold"),
             command=lambda: self._start_generation(draft_mode=False))
         self.btn_render.pack(fill="x")
@@ -724,10 +838,9 @@ class Studio2026GUI(tk.Tk):
         HoverTooltip(self.btn_compare, lambda: tr("tip_compare"))
 
         self.zoom_btns = {}
-        for z_key, z_val in (("zoom_fit", 1.0), ("zoom_150", 1.5), ("zoom_200", 2.0)):
-            zb = tk.Button(info_bar, text=tr(z_key), bg=self.c_card, fg=self.c_muted,
-                           relief="flat", font=("Sans", 8, "bold"), padx=8, pady=3,
-                           cursor="hand2", command=lambda zv=z_val: self._set_zoom(zv))
+        for z_key, z_val in (("zoom_200", 2.0), ("zoom_150", 1.5), ("zoom_fit", 1.0)):
+            zb = ChipToggle(info_bar, text=tr(z_key), variable=self.zoom_var, value=str(z_val), height=26,
+                            padx=8, radius=7, command=lambda zv=z_val: self._set_zoom(zv))
             zb.pack(side="right", padx=2)
             self.zoom_btns[z_key] = zb
 
@@ -735,7 +848,7 @@ class Studio2026GUI(tk.Tk):
                                      fg=self.c_sci, font=("Monospace", 9, "bold"), padx=10, pady=3)
         self.status_badge.pack(side="right", padx=8)
 
-        self.preview_canvas = tk.Canvas(stage, bg="#06080D",
+        self.preview_canvas = tk.Canvas(stage, bg=self.c_stage,
                                         highlightbackground=self.c_border, highlightthickness=1,
                                         cursor="fleur")
         self.preview_canvas.pack(fill="both", expand=True)
@@ -795,12 +908,9 @@ class Studio2026GUI(tk.Tk):
         filter_row.pack(fill="x", padx=16, pady=(0, 6))
         for cat_val, cat_key in (("ALL", "cat_all"), ("FAV", "cat_fav"), ("SCI", "cat_sci"),
                                  ("ART", "cat_art"), ("3D ", "cat_3d"), ("PRO", "cat_pro")):
-            rb = tk.Radiobutton(filter_row, text=tr(cat_key), variable=self.cat_filter_var, value=cat_val,
-                                indicatoron=False, bg=self.c_card, fg=self.c_fg, selectcolor=self.c_accent,
-                                activebackground=self.c_card_hover, relief="flat", font=("Sans", 8, "bold"),
-                                padx=7, pady=4, cursor="hand2",
-                                command=self._refresh_engine_list)
-            rb.pack(side="left", padx=(0, 3))
+            rb = ChipToggle(filter_row, text=tr(cat_key), variable=self.cat_filter_var, value=cat_val,
+                            height=26, padx=8, radius=13, command=self._refresh_engine_list)
+            rb.pack(side="left", padx=(0, 4))
             self.cat_rbs[cat_key] = rb
 
         self.search_entry = tk.Entry(f_studio, textvariable=self.search_var, bg=self.c_card, fg=self.c_fg,
@@ -846,9 +956,9 @@ class Studio2026GUI(tk.Tk):
         self.gpx_lbl = tk.Label(gpx_row, text=tr("gpx_none"), bg=self.c_panel, fg=self.c_muted,
                                 font=("Sans", 8), anchor="w")
         self.gpx_lbl.pack(side="left", fill="x", expand=True)
-        self.btn_gpx = tk.Button(gpx_row, text=tr("btn_gpx"), bg=self.c_card, fg=self.c_sci, relief="flat",
-                                 font=("Sans", 8, "bold"), padx=8, pady=2, cursor="hand2",
-                                 command=self._browse_gpx)
+        self.btn_gpx = PillButton(gpx_row, text=tr("btn_gpx"), bg_color=self.c_card, fg_color=self.c_sci,
+                                  hover_color=self.c_card_hover, border_color=self.c_border, radius=8, height=26,
+                                  padx=9, font=("Sans", 8, "bold"), command=self._browse_gpx)
         self.btn_gpx.pack(side="right")
 
         self._refresh_engine_list()
@@ -879,10 +989,10 @@ class Studio2026GUI(tk.Tk):
         self.custom_lbl = tk.Label(top_c_row, text=tr("custom_label"), bg=self.c_card, fg=self.c_muted,
                                    font=("Sans", 8, "bold"))
         self.custom_lbl.pack(side="left")
-        self.btn_random_harmony = tk.Button(
-            top_c_row, text=tr("btn_random_harmony"), bg=self.c_panel, fg=self.c_accent,
-            relief="flat", font=("Sans", 8, "bold"), padx=8, pady=2, cursor="hand2",
-            command=self._randomize_custom_harmony)
+        self.btn_random_harmony = PillButton(
+            top_c_row, text=tr("btn_random_harmony"), bg_color=self.c_panel, fg_color=self.c_accent,
+            hover_color=self.c_card_hover, border_color=self.c_border, radius=8, height=26, padx=9,
+            font=("Sans", 8, "bold"), command=self._randomize_custom_harmony)
         self.btn_random_harmony.pack(side="right")
 
         swatches_row = tk.Frame(custom_box, bg=self.c_card)
@@ -892,10 +1002,10 @@ class Studio2026GUI(tk.Tk):
             col_hex = self.custom_colors[c_key]
             cell = tk.Frame(swatches_row, bg=self.c_card)
             cell.pack(side="left", expand=True, fill="x", padx=2)
-            btn = tk.Button(cell, text=f"{tr(lbl_key)}\n{col_hex}", bg=col_hex,
-                            fg=self._contrast_fg(col_hex), relief="flat",
-                            font=("Monospace", 8, "bold"), pady=4, cursor="hand2",
-                            command=lambda k=c_key: self._pick_custom_color(k))
+            btn = PillButton(cell, text=f"{tr(lbl_key)}\n{col_hex}", bg_color=col_hex,
+                             fg_color=self._contrast_fg(col_hex), hover_color=lerp_hex(col_hex, "#FFFFFF", 0.12),
+                             border_color=self.c_border, radius=8, height=42, padx=4, flex=True,
+                             font=("Monospace", 8, "bold"), command=lambda k=c_key: self._pick_custom_color(k))
             btn.pack(fill="x")
             self.custom_btns[c_key] = (btn, lbl_key)
 
@@ -937,10 +1047,9 @@ class Studio2026GUI(tk.Tk):
                  fg=self.c_fg, insertbackground=self.c_fg, relief="flat",
                  font=("Monospace", 10, "bold"), justify="center",
                  highlightbackground=self.c_border, highlightthickness=1).pack(side="left", padx=(4, 4), ipady=4)
-        tk.Button(res_seed_box, text="\U0001F3B2", bg=self.c_panel, fg=self.c_fg,
-                  activebackground=self.c_card_hover, relief="flat", font=("Sans", 9, "bold"),
-                  padx=8, pady=3, cursor="hand2",
-                  command=self._randomize_seed).pack(side="left")
+        PillButton(res_seed_box, text="\u2684", bg_color=self.c_panel, fg_color=self.c_fg,
+                   hover_color=self.c_card_hover, border_color=self.c_border, radius=8, height=30, padx=8,
+                   font=("Sans", 12, "bold"), command=self._randomize_seed).pack(side="left")
 
         presets = [("res_fhd", "1920", "1080"), ("res_2k", "2560", "1440"),
                    ("res_4k", "3840", "2160"), ("res_5k", "5120", "2880"),
@@ -948,13 +1057,11 @@ class Studio2026GUI(tk.Tk):
         p_row = tk.Frame(res_card, bg=self.c_card)
         p_row.pack(fill="x", pady=(0, 8))
         for res_key, wv, hv in presets:
-            rb = tk.Button(p_row, text=tr(res_key), bg=self.c_panel, fg=self.c_fg,
-                           activebackground=self.c_accent, activeforeground=self.c_accent_fg,
-                           relief="flat", font=("Sans", 8, "bold"), padx=8, pady=3, cursor="hand2",
-                           command=lambda w=wv, h=hv: (self.width_var.set(w),
-                                                       self.height_var.set(h),
-                                                       self._update_summary()))
-            rb.pack(side="left", padx=(0, 4))
+            rb = ChipToggle(p_row, text=tr(res_key), variable=self.res_var, value=f"{wv}x{hv}",
+                            height=26, padx=8, flex=True,
+                            command=lambda w=wv, h=hv: (self.width_var.set(w), self.height_var.set(h),
+                                                        self._update_summary()))
+            rb.pack(side="left", padx=(0, 4), fill="x", expand=True)
             self.res_btns[res_key] = rb
 
         split_row = tk.Frame(res_card, bg=self.c_card)
@@ -964,11 +1071,8 @@ class Studio2026GUI(tk.Tk):
         self.split_lbl.pack(side="left")
         HoverTooltip(self.split_lbl, lambda: tr("tip_split"))
         for sp_val, sp_key in ((1, "split_1"), (2, "split_2"), (3, "split_3")):
-            rb = tk.Radiobutton(split_row, text=tr(sp_key), variable=self.split_var, value=sp_val,
-                                indicatoron=False, bg=self.c_panel, fg=self.c_fg,
-                                selectcolor=self.c_accent, relief="flat",
-                                font=("Sans", 8, "bold"), padx=8, pady=3, cursor="hand2",
-                                command=lambda sv=sp_val: self._apply_monitor_span(sv))
+            rb = ChipToggle(split_row, text=tr(sp_key), variable=self.split_var, value=sp_val,
+                            height=26, padx=9, command=lambda sv=sp_val: self._apply_monitor_span(sv))
             rb.pack(side="right", padx=2)
             self.split_rbs[sp_key] = rb
 
@@ -990,11 +1094,8 @@ class Studio2026GUI(tk.Tk):
                                                 ("kaleido-6", "sym_rosette"), ("kaleido-8", "sym_octa"),
                                                 ("kaleido-12", "sym_k12"), ("spiral-4", "sym_spiral"),
                                                 ("radial-echo", "sym_echo"), ("tile-2x2", "sym_tile"))):
-            rb = tk.Radiobutton(sym_row, text=tr(s_key), variable=self.sym_var, value=s_val,
-                                indicatoron=False, bg=self.c_panel, fg=self.c_fg,
-                                selectcolor=self.c_accent, relief="flat",
-                                font=("Sans", max(8, int(8.2 * self.ui_scale)), "bold"), padx=4, pady=4,
-                                highlightthickness=1, highlightbackground=self.c_border, cursor="hand2")
+            rb = ChipToggle(sym_row, text=tr(s_key), variable=self.sym_var, value=s_val, height=28, flex=True,
+                            font=("Sans", max(8, int(8.2 * self.ui_scale)), "bold"))
             rb.grid(row=idx_s // 4, column=idx_s % 4, sticky="ew", padx=2, pady=2)
             self.sym_rbs[s_key] = rb
 
@@ -1011,11 +1112,8 @@ class Studio2026GUI(tk.Tk):
                                                 ("solar-flare", "mood_solar"), ("crt-amber", "mood_crt"),
                                                 ("teal-orange", "mood_teal"), ("rose-dusk", "mood_rose"),
                                                 ("deep-sea", "mood_sea"), ("ember", "mood_ember"))):
-            rb = tk.Radiobutton(mood_row, text=tr(m_key), variable=self.mood_var, value=m_val,
-                                indicatoron=False, bg=self.c_panel, fg=self.c_fg,
-                                selectcolor=self.c_sci, relief="flat",
-                                font=("Sans", max(8, int(8.2 * self.ui_scale)), "bold"), padx=4, pady=4,
-                                highlightthickness=1, highlightbackground=self.c_border, cursor="hand2")
+            rb = ChipToggle(mood_row, text=tr(m_key), variable=self.mood_var, value=m_val, height=28, flex=True,
+                            accent=self.c_sci, font=("Sans", max(8, int(8.2 * self.ui_scale)), "bold"))
             rb.grid(row=idx_m // 4, column=idx_m % 4, sticky="ew", padx=2, pady=2)
             self.mood_rbs[m_key] = rb
 
@@ -1026,6 +1124,27 @@ class Studio2026GUI(tk.Tk):
                  insertbackground=self.c_fg, relief="flat", font=("Monospace", 9),
                  highlightbackground=self.c_border, highlightthickness=1,
                  ).pack(fill="x", ipady=4)
+
+        # Section 04a: simulation drive (how far the physics sim carries pattern engines)
+        self._section_header(f_comp, "\u223F", "sec_sim")
+        sim_card = tk.Frame(f_comp, bg=self.c_card, padx=12, pady=10,
+                            highlightbackground=self.c_border, highlightthickness=1)
+        sim_card.pack(fill="x", padx=16, pady=(0, 4))
+        sim_row = tk.Frame(sim_card, bg=self.c_card)
+        sim_row.pack(fill="x")
+        self.sim_lbl = tk.Label(sim_row, text=tr("sim_drive_label"), bg=self.c_card, fg=self.c_fg,
+                                font=("Sans", 8, "bold"), width=16, anchor="w")
+        self.sim_lbl.pack(side="left")
+        self.sim_val_lbl = tk.Label(sim_row, text=f"{self.sim_drive_var.get():.2f}", bg=self.c_card,
+                                    fg=self.c_3d, font=("Monospace", 8, "bold"), width=9, anchor="e")
+        self.sim_val_lbl.pack(side="right")
+        sim_sl = Slider(sim_row, self.sim_drive_var, 0.0, 1.5, resolution=0.05, accent=self.c_3d,
+                        command=lambda v: self.sim_val_lbl.configure(text=f"{float(v):.2f}"))
+        sim_sl.pack(side="left", fill="x", expand=True, padx=6)
+        sim_sl.bind("<Double-Button-1>", lambda _e: self.sim_drive_var.set(SIM_DRIVE_DEFAULT), add="+")
+        self.sim_hint_lbl = tk.Label(sim_card, text="", bg=self.c_card, fg=self.c_muted, font=("Sans", 8),
+                                     anchor="w", justify="left", wraplength=465)
+        self.sim_hint_lbl.pack(fill="x", pady=(4, 0))
 
         # Section 04b: colour grade & optics
         self._section_header(f_comp, "\u2726", "sec_grade")
@@ -1051,26 +1170,20 @@ class Studio2026GUI(tk.Tk):
                            fg=self.c_accent, font=("Monospace", 8, "bold"), width=9, anchor="e")
             val.pack(side="right")
             self.grade_val_lbls[g_key] = (val, fmt)
-            sc_w = tk.Scale(row, from_=lo, to=hi, resolution=res, orient="horizontal",
-                            variable=self.grade_vars[g_key], showvalue=False, sliderlength=14, width=10,
-                            bg=self.c_card, fg=self.c_fg, troughcolor=self.c_bg, highlightthickness=0,
-                            activebackground=self.c_accent, bd=0, sliderrelief="flat",
-                            command=lambda v, k=g_key: self._on_grade_change(k))
+            sc_w = Slider(row, self.grade_vars[g_key], lo, hi, resolution=res,
+                          command=lambda v, k=g_key: self._on_grade_change(k))
             sc_w.pack(side="left", fill="x", expand=True, padx=6)
             sc_w.bind("<Double-Button-1>", lambda _e, k=g_key: (self.grade_vars[k].set(0.0), self._on_grade_change(k)))
         g_btm = tk.Frame(grade_card, bg=self.c_card)
         g_btm.pack(fill="x", pady=(6, 0))
-        self.chk_duotone = tk.Checkbutton(g_btm, text=tr("opt_duotone"), variable=self.duotone_var, bg=self.c_card,
-                                          fg=self.c_fg, selectcolor=self.c_bg, activebackground=self.c_card,
-                                          activeforeground=self.c_fg, font=("Sans", 8), cursor="hand2")
+        self.chk_duotone = Switch(g_btm, text=tr("opt_duotone"), variable=self.duotone_var)
         self.chk_duotone.pack(side="left")
-        self.chk_paper = tk.Checkbutton(g_btm, text=tr("opt_paper"), variable=self.paper_var, bg=self.c_card,
-                                        fg=self.c_fg, selectcolor=self.c_bg, activebackground=self.c_card,
-                                        activeforeground=self.c_fg, font=("Sans", 8), cursor="hand2")
+        self.chk_paper = Switch(g_btm, text=tr("opt_paper"), variable=self.paper_var)
         self.chk_paper.pack(side="left", padx=(8, 0))
-        self.btn_grade_reset = tk.Button(g_btm, text=tr("btn_grade_reset"), bg=self.c_panel, fg=self.c_accent,
-                                         relief="flat", font=("Sans", 8, "bold"), padx=8, pady=2, cursor="hand2",
-                                         command=self._reset_grade)
+        self.btn_grade_reset = PillButton(g_btm, text=tr("btn_grade_reset"), bg_color=self.c_panel,
+                                          fg_color=self.c_accent, hover_color=self.c_card_hover,
+                                          border_color=self.c_border, radius=8, height=26, padx=9,
+                                          font=("Sans", 8, "bold"), command=self._reset_grade)
         self.btn_grade_reset.pack(side="right")
 
         # Section 05: HTML5 & Post-FX
@@ -1088,11 +1201,9 @@ class Studio2026GUI(tk.Tk):
                                    bg=self.c_card, fg=self.c_accent,
                                    font=("Monospace", 9, "bold"), width=5)
         self.sw_val_lbl.pack(side="right")
-        tk.Scale(sw_row, from_=0.4, to=2.5, resolution=0.1, orient="horizontal",
-                 variable=self.stroke_scale_var, showvalue=False,
-                 bg=self.c_card, fg=self.c_fg, troughcolor=self.c_bg, highlightthickness=0,
-                 command=lambda v: self.sw_val_lbl.configure(text=f"{float(v):.1f}x"),
-                 ).pack(side="right", fill="x", expand=True, padx=8)
+        Slider(sw_row, self.stroke_scale_var, 0.4, 2.5, resolution=0.1,
+               command=lambda v: self.sw_val_lbl.configure(text=f"{float(v):.1f}x"),
+               ).pack(side="right", fill="x", expand=True, padx=8)
 
         spd_row = tk.Frame(fx_card, bg=self.c_card)
         spd_row.pack(fill="x", pady=(0, 6))
@@ -1103,11 +1214,9 @@ class Studio2026GUI(tk.Tk):
                                     bg=self.c_card, fg=self.c_sci,
                                     font=("Monospace", 9, "bold"), width=5)
         self.spd_val_lbl.pack(side="right")
-        tk.Scale(spd_row, from_=0.2, to=3.0, resolution=0.1, orient="horizontal",
-                 variable=self.html_speed_var, showvalue=False,
-                 bg=self.c_card, fg=self.c_fg, troughcolor=self.c_bg, highlightthickness=0,
-                 command=lambda v: self.spd_val_lbl.configure(text=f"{float(v):.1f}x"),
-                 ).pack(side="right", fill="x", expand=True, padx=8)
+        Slider(spd_row, self.html_speed_var, 0.2, 3.0, resolution=0.1, accent=self.c_sci,
+               command=lambda v: self.spd_val_lbl.configure(text=f"{float(v):.1f}x"),
+               ).pack(side="right", fill="x", expand=True, padx=8)
 
         chk_opts = [
             (self.export_html_var, "chk_html", self.c_sci),
@@ -1122,11 +1231,9 @@ class Studio2026GUI(tk.Tk):
             (self.keep_svg_var, "chk_svg", self.c_muted),
         ]
         for var, chk_key, fg_col in chk_opts:
-            cb = tk.Checkbutton(fx_card, text=tr(chk_key), variable=var, bg=self.c_card, fg=fg_col,
-                                selectcolor=self.c_bg, activebackground=self.c_card, activeforeground=fg_col,
-                                font=("Sans", 8, "bold" if var is self.export_html_var else "normal"),
-                                cursor="hand2", anchor="w")
-            cb.pack(fill="x", pady=1)
+            cb = Switch(fx_card, text=tr(chk_key), variable=var, fg=fg_col,
+                        font=("Sans", 8, "bold" if var is self.export_html_var else "normal"))
+            cb.pack(anchor="w", pady=1)
             self.fx_chks.append((cb, chk_key))
 
         # ================= TAB 3: AUTOMATION & CURATED PRESETS =================
@@ -1161,7 +1268,7 @@ class Studio2026GUI(tk.Tk):
         d_btns.pack(fill="x")
         self.btn_daemon_on = PillButton(
             d_btns, text=tr("btn_daemon_on"), bg_color=self.c_ok, fg_color=self.c_accent_fg,
-            hover_color="#4ADE80", height=32, padx=12, font=("Sans", 8, "bold"),
+            hover_color=self.c_ok_hover, height=32, padx=12, font=("Sans", 8, "bold"),
             command=self._enable_systemd_daemon)
         self.btn_daemon_on.pack(side="left", padx=(0, 6))
 
@@ -1179,10 +1286,25 @@ class Studio2026GUI(tk.Tk):
                  insertbackground=self.c_fg, relief="flat", font=("Sans", max(9, int(9.5 * self.ui_scale))),
                  highlightbackground=self.c_border, highlightthickness=1,
                  ).pack(side="left", fill="x", expand=True, ipady=int(7 * self.ui_scale))
-        tk.Button(dir_box, text="...", bg=self.c_card, fg=self.c_fg,
-                  activebackground=self.c_card_hover, relief="flat",
-                  font=("Sans", 9, "bold"), padx=10, pady=4, cursor="hand2",
-                  command=self._browse_dir).pack(side="left", padx=(6, 0))
+        PillButton(dir_box, text="\u2026", bg_color=self.c_card, fg_color=self.c_fg,
+                   hover_color=self.c_card_hover, border_color=self.c_border, radius=8, height=32, padx=10,
+                   font=("Sans", 10, "bold"), command=self._browse_dir).pack(side="left", padx=(6, 0))
+
+    def _update_sim_hint(self):
+        lbl = getattr(self, "sim_hint_lbl", None)
+        if lbl is None:
+            return
+        try:
+            mode, _gain = sim_mode_for(self.selected_engine)
+            v = float(self.sim_drive_var.get())
+            self.sim_val_lbl.configure(text=f"{v:.2f}")
+            if mode is None:
+                lbl.configure(text=tr("sim_native", engine=self.selected_engine.upper()))
+            else:
+                lbl.configure(text=tr("sim_mode_" + mode, engine=self.selected_engine.upper())
+                              + ("" if v > 0 else "  " + tr("sim_off")))
+        except tk.TclError:
+            pass
 
     def _on_grade_change(self, key):
         val, fmt = self.grade_val_lbls[key]
@@ -1204,6 +1326,7 @@ class Studio2026GUI(tk.Tk):
             "vignette": self.vignette_var.get(), "duotone": self.duotone_var.get(), "paper": self.paper_var.get(),
         }
         fx.update({k: float(v.get()) for k, v in self.grade_vars.items()})
+        fx["sim_drive"] = float(self.sim_drive_var.get())
         return fx
 
     def _apply_monitor_span(self, cols: int):
@@ -1371,7 +1494,7 @@ class Studio2026GUI(tk.Tk):
                 for k, hex_val in self.custom_colors.items():
                     if k in self.custom_btns:
                         btn, lbl_key = self.custom_btns[k]
-                        btn.configure(text=f"{tr(lbl_key)}\n{hex_val}", bg=hex_val, fg=self._contrast_fg(hex_val))
+                        self._paint_swatch(btn, lbl_key, hex_val)
             self.width_var.set(str(data.get("width", "5120")))
             self.height_var.set(str(data.get("height", "2880")))
             self.split_var.set(int(data.get("split_cols", 1)))
@@ -1406,6 +1529,11 @@ class Studio2026GUI(tk.Tk):
         lum = (0.299 * int(h[0:2], 16) + 0.587 * int(h[2:4], 16) + 0.114 * int(h[4:6], 16)) / 255.0
         return "#090C12" if lum > 0.52 else "#F8FAFC"
 
+    def _paint_swatch(self, btn, lbl_key, hex_val):
+        btn.set_text(f"{tr(lbl_key)}\n{hex_val}")
+        btn.set_colors(bg_color=hex_val, fg_color=self._contrast_fg(hex_val),
+                       hover_color=lerp_hex(hex_val, "#FFFFFF", 0.12))
+
     def _pick_custom_color(self, key):
         chosen = colorchooser.askcolor(color=self.custom_colors[key],
                                        title=f"{tr('custom_label').split(':')[0]}: {key.upper()}")
@@ -1413,7 +1541,7 @@ class Studio2026GUI(tk.Tk):
             hex_val = chosen[1].upper()
             self.custom_colors[key] = hex_val
             btn, lbl_key = self.custom_btns[key]
-            btn.configure(text=f"{tr(lbl_key)}\n{hex_val}", bg=hex_val, fg=self._contrast_fg(hex_val))
+            self._paint_swatch(btn, lbl_key, hex_val)
             self._select_palette("custom")
 
     def _randomize_custom_harmony(self):
@@ -1438,7 +1566,7 @@ class Studio2026GUI(tk.Tk):
         self.custom_colors.update(new_cols)
         for k, hex_val in new_cols.items():
             btn, lbl_key = self.custom_btns[k]
-            btn.configure(text=f"{tr(lbl_key)}\n{hex_val}", bg=hex_val, fg=self._contrast_fg(hex_val))
+            self._paint_swatch(btn, lbl_key, hex_val)
         self._select_palette("custom")
 
     def _toggle_favorite(self, key: str):
@@ -1555,6 +1683,7 @@ class Studio2026GUI(tk.Tk):
         else:
             self._refresh_engine_list()
         self._update_summary()
+        self._update_sim_hint()
 
     def _build_palette_list(self):
         for entry in PALETTE_CATALOG:
@@ -1614,6 +1743,8 @@ class Studio2026GUI(tk.Tk):
         except Exception:
             w, h = "?", "?"
         z = int(self.zoom_level * 100)
+        self.zoom_var.set(str(float(round(self.zoom_level, 2))))
+        self.res_var.set(f"{w}x{h}")
         sp = self.split_var.get()
         sp_tag = f" ({sp}\u00d7)" if sp > 1 else ""
         self.active_summary_lbl.configure(
@@ -1706,6 +1837,7 @@ class Studio2026GUI(tk.Tk):
         try:
             if thumb_img is not None and HAS_PIL:
                 img = ImageTk.PhotoImage(thumb_img)
+                img._pil_src = thumb_img
             else:
                 return
             self.history_thumbs.append(img)
@@ -1992,14 +2124,23 @@ class Studio2026GUI(tk.Tk):
                                                  tags="varhover")
 
     def _start_busy_overlay(self):
+        """Render animation: the current picture melts into a soft blur while a progress ring spins."""
         self._dim_tk = None
+        self._dim_pil = None
         if HAS_PIL and self._shown_pil is not None:
             try:
-                dim = ImageEnhance.Brightness(self._shown_pil).enhance(0.38)
-                self._dim_tk = ImageTk.PhotoImage(dim)
+                from PIL import ImageFilter
+                src = self._shown_pil
+                small = src.resize((max(8, src.width // 4), max(8, src.height // 4)), _BILINEAR)
+                small = small.filter(ImageFilter.GaussianBlur(6))
+                dim = ImageEnhance.Brightness(small.resize(src.size, _BILINEAR)).enhance(
+                    0.42 if self.ui_theme_name == "luna" else 0.78)
+                self._dim_pil = dim
+                self._dim_frames = {}
+                self._dim_base = src
             except Exception:
-                self._dim_tk = None
-        self._overlay_phase = 0.0
+                self._dim_pil = None
+        self._busy_anim_t0 = time.perf_counter()
         if self._overlay_job is None:
             self._overlay_tick()
 
@@ -2011,27 +2152,79 @@ class Studio2026GUI(tk.Tk):
                 pass
             self._overlay_job = None
         self.preview_canvas.delete("busy")
+        # the next preview cross-fades out of the blurred state instead of popping in
+        if getattr(self, "_dim_pil", None) is not None:
+            self._shown_pil = self._dim_pil
+        self._dim_tk = None
 
     def _overlay_tick(self):
         cv = self.preview_canvas
         cw, ch = cv.winfo_width(), cv.winfo_height()
+        now = time.perf_counter()
+        t_anim = now - getattr(self, "_busy_anim_t0", now)
         cv.delete("busy")
-        self._overlay_phase = (self._overlay_phase + 0.012) % 1.0
-        if self._dim_tk is not None:
-            cv.create_image(cw * 0.5 + self.pan_x, ch * 0.5 + self.pan_y, image=self._dim_tk, tags="busy")
-        # sweeping scan line with a soft trail
-        y = ch * ease_in_out(self._overlay_phase if self._overlay_phase < 0.5 else 1 - self._overlay_phase) * 2 % ch
-        for i in range(14):
-            col = lerp_hex("#06080D", self.c_accent, (1 - i / 14) ** 2 * 0.9)
-            cv.create_line(0, y - i * 3, cw, y - i * 3, fill=col, width=2, tags="busy")
-        elapsed = time.perf_counter() - self._busy_t0
-        dots = "·" * (1 + int(elapsed * 3) % 3)
-        cv.create_text(cw * 0.5, ch * 0.5 - 10, text=f"{tr('status_rendering_dots')} {dots}", fill=self.c_fg,
-                       font=("Sans", 15, "bold"), tags="busy")
-        cv.create_text(cw * 0.5, ch * 0.5 + 18, text=f"{self.selected_engine.upper()}  ·  {elapsed:4.1f} s",
-                       fill=self.c_muted, font=("Monospace", 10), tags="busy")
+        # 1) background: the last picture eases into blur over the first 450 ms
+        if getattr(self, "_dim_pil", None) is not None:
+            k = min(1.0, t_anim / 0.45)
+            step = int(ease_out_cubic(k) * 8)
+            frame = self._dim_frames.get(step)
+            if frame is None:
+                frame = ImageTk.PhotoImage(Image.blend(self._dim_base, self._dim_pil, step / 8.0))
+                self._dim_frames[step] = frame
+            self._dim_tk = frame
+            cv.delete("img")
+            cv.create_image(cw * 0.5 + self.pan_x, ch * 0.5 + self.pan_y, image=frame, tags="busy")
+        else:
+            cv.create_rectangle(0, 0, cw, ch, fill=self.c_stage, outline="", tags="busy")
+        cx, cy = cw * 0.5, ch * 0.5 - 24
+        disc = self.c_panel
+        R = 40
+        # 2) glass disc with a breathing accent rim
+        breath = 0.5 + 0.5 * math_sin(t_anim * 2.4)
+        D = R + 22
+        cv.create_oval(cx - D - 3, cy - D - 1, cx + D + 3, cy + D + 5, fill=lerp_hex(disc, "#000000", 0.35),
+                       outline="", tags="busy")
+        cv.create_oval(cx - D, cy - D, cx + D, cy + D, fill=disc,
+                       outline=lerp_hex(self.c_border, self.c_accent, 0.25 + 0.6 * breath),
+                       width=1.5 + 1.5 * breath, tags="busy")
+        # 3) progress ring: track, determinate fill, spinning comet tail
+        cv.create_oval(cx - R, cy - R, cx + R, cy + R, outline=lerp_hex(disc, self.c_fg, 0.10), width=4, tags="busy")
+        frac = getattr(self.progress, "_shown", 0.0)
+        if frac > 0.002:
+            cv.create_arc(cx - R, cy - R, cx + R, cy + R, start=90, extent=-359.9 * frac, style="arc",
+                          outline=self.c_ok, width=4, tags="busy")
+        head = (t_anim * 300.0 + 120 * math_sin(t_anim * 1.3)) % 360.0
+        n_seg = 22
+        for i in range(n_seg):
+            f = i / n_seg
+            col = lerp_hex(disc, self.c_accent, (1 - f) ** 1.6)
+            cv.create_arc(cx - R, cy - R, cx + R, cy + R, start=-head + i * 8, extent=9,
+                          style="arc", outline=col, width=4 if i else 5, tags="busy")
+        # 4) particles orbiting just inside the rim
+        for j, (rad, spd, sz, col) in enumerate(((R + 11, 1.6, 2.6, self.c_sci), (R + 15, -1.1, 2.2, self.c_art),
+                                                  (R + 18, 0.7, 1.9, self.c_3d))):
+            ang = t_anim * spd * 2.0 + j * 2.1
+            px, py = cx + rad * math_cos(ang), cy + rad * math_sin(ang)
+            cv.create_oval(px - sz, py - sz, px + sz, py + sz, fill=col, outline="", tags="busy")
+        # 5) centre readout + caption card
+        cv.create_text(cx, cy, text=f"{int(frac * 100)}%" if frac > 0.002 else "\u25C8", fill=self.c_fg,
+                       font=("Sans", 12 if frac > 0.002 else 16, "bold"), tags="busy")
+        elapsed = now - self._busy_t0
+        mode, _g = sim_mode_for(self.selected_engine)
+        sim_txt = (mode or "native").upper()
+        sub = f"{self.selected_engine.upper()}  \u00b7  SIM {sim_txt}  \u00b7  {elapsed:4.1f} s"
+        card_w, card_y = 300, cy + D + 34
+        pts = (cx - card_w / 2, card_y - 26, cx + card_w / 2, card_y + 26)
+        r = 14
+        x1, y1, x2, y2 = pts
+        cv.create_polygon([x1 + r, y1, x2 - r, y1, x2, y1, x2, y1 + r, x2, y2 - r, x2, y2, x2 - r, y2, x1 + r, y2,
+                           x1, y2, x1, y2 - r, x1, y1 + r, x1, y1], smooth=True, fill=disc,
+                          outline=self.c_border, tags="busy")
+        cv.create_text(cx, card_y - 9, text=tr("status_rendering_dots"), fill=self.c_fg,
+                       font=("Sans", 11, "bold"), tags="busy")
+        cv.create_text(cx, card_y + 11, text=sub, fill=self.c_muted, font=("Monospace", 8), tags="busy")
         self.status_badge.configure(fg=lerp_hex(self.c_accent, self.c_fg, 0.5 + 0.5 * math_sin(elapsed * 4)))
-        self._overlay_job = self.after(33, self._overlay_tick)
+        self._overlay_job = self.after(16, self._overlay_tick)
 
     def _get_preview_image(self, source, target_w, target_h, suffix="cur", pil=None):
         """Return a Tk image for source at target size. Uses the decoded PIL copy when present
@@ -2172,7 +2365,8 @@ class Studio2026GUI(tk.Tk):
         self._fade = Tween(self, ms, step, ease=ease_in_out)
 
     def _fade_in(self, new, ms=360):
-        black = Image.new("RGB", new.size, (6, 8, 13))
+        st = self.c_stage.lstrip("#")
+        black = Image.new("RGB", new.size, tuple(int(st[i:i + 2], 16) for i in (0, 2, 4)))
         self._crossfade(black, new, ms)
 
     def _draw_empty_state(self, cw, ch):
@@ -2181,9 +2375,9 @@ class Studio2026GUI(tk.Tk):
         cx, cy = cw * 0.5, ch * 0.5 - 20
         for i in range(6, 0, -1):
             r = 26 * i
-            cv.create_oval(cx - r, cy - r, cx + r, cy + r, outline=lerp_hex("#06080D", self.c_border, 1 - i / 7),
+            cv.create_oval(cx - r, cy - r, cx + r, cy + r, outline=lerp_hex(self.c_stage, self.c_border, 1 - i / 7),
                            width=1)
         cv.create_text(cx, cy, text="◈", fill=self.c_accent, font=("Sans", 26, "bold"))
-        cv.create_text(cx, cy + 190, text=tr("canvas_ph_1"), fill="#4E5D78", font=("Sans", 15, "bold"))
-        cv.create_text(cx, cy + 220, text=tr("kbd_hint"), fill="#6E809E",
+        cv.create_text(cx, cy + 190, text=tr("canvas_ph_1"), fill=self.c_faint, font=("Sans", 15, "bold"))
+        cv.create_text(cx, cy + 220, text=tr("kbd_hint"), fill=self.c_muted,
                        font=("Sans", max(10, int(10.5 * self.ui_scale))))

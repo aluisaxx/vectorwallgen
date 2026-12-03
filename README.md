@@ -25,6 +25,15 @@ Procedural 5K/8K vector and live HTML5 wallpaper studio for Linux. Generates cri
   - Optional `systemd --user` hourly timer to automatically rotate wallpapers through the solar cycle (`SOL` → `MIDSOL` → `MIDLUNA` → `LUNA`).
 - **Bilingual Interface (PL / EN):** Instant live language switcher in the GUI and `--lang pl|en` CLI flag, plus Bash/Zsh tab completions and a `man` page.
 
+## What's new in v16.0
+
+- **Every engine is driven by a simulation.** Engines that were geometric patterns now use their design only as a starting point. A physics simulation then moves every vertex: a **Navier-Stokes fluid** marbles op-art, guilloche, mazes and tilings; a **rippling water surface** (wave equation) bends Bauhaus, Penrose, Girih and the 3D wireframes; and **N-body gravity** sweeps the astronomy engines. The strength is a slider in the GUI (Composition & FX → Simulation drive) and a CLI flag (`--sim-drive 0..1.5`, default 0.6; `0` turns it off).
+- **Rebuilt simulations:** `lenia` (FFT ring-kernel continuous life), `caustics` (wave equation plus a Snell-refraction photon map), `phyllotaxis` (Douady-Couder meristem, where Fibonacci spirals emerge on their own), `cymatics` (sand grains settling on a vibrating Chladni plate), `lsystem` (Runions space-colonisation trees with the pipe model) and `dunes` (Werner sand-slab model with saltation, lee shadows and avalanches).
+- **SOL / LUNA themes:** a light (SOL) and a dark (LUNA) interface. Switching is live, with a fade, and the choice is remembered.
+- **One coherent set of controls:** rounded chips, toggle switches and sliders replace every stock Tk radio button, checkbox, scale and button. Buttons have hover and press feedback.
+- **Smoother motion:** pages slide in the direction you travel. While a render runs, the old picture melts into a blur behind an animated progress ring, and the new picture cross-fades out of the blur.
+- **Smaller fixes:** the `topo_classic` hillshade is smooth instead of blocky.
+
 ## What's new in v15.0
 
 - **10 new engines:** `physarum` (slime-mould transport network), `fluid` (Navier-Stokes stable fluids with streamlines), `galaxy` (spiral density-wave galaxy), `aurora` (aurora borealis over a lake), `truchet`, `circle_pack`, `dunes`, `field_lines` (electric field + equipotentials), `ripple` (wave interference) and `retrowave`. The `attractor` engine was rewritten: it now always finds a chaotic orbit and draws smooth density bands.
@@ -42,16 +51,16 @@ Procedural 5K/8K vector and live HTML5 wallpaper studio for Linux. Generates cri
 
 ## Project Structure
 
-VectorWallGen v15.0 is organized into a modular Python package (`vwg/`) with a lightweight entry point (`ultimatum_studio.py`), making it straightforward to add new generative engines, palettes, or desktop integrations:
+VectorWallGen v16.0 is organized into a modular Python package (`vwg/`) with a lightweight entry point (`ultimatum_studio.py`), making it straightforward to add new generative engines, palettes, or desktop integrations:
 
 ```text
 vectorwallgen/
 ├── ultimatum_studio.py       # Lightweight CLI & GUI entry point
-├── install.sh                # Distribution-aware Linux installer, upgrade sync & XDG/KDE cache refresh (v15.0)
+├── install.sh                # Distribution-aware Linux installer, upgrade sync & XDG/KDE cache refresh (v16.0)
 ├── LICENSE                   # GNU General Public License v3.0
 ├── README.md                 # Project documentation
 └── vwg/
-    ├── __init__.py           # Package metadata and version constants (v15.0)
+    ├── __init__.py           # Package metadata and version constants (v16.0)
     ├── i18n.py               # PL/EN localization dictionaries and translation helpers
     ├── palettes.py           # 24 curated palettes, custom RGB builder, and starter presets
     ├── catalog.py            # Bilingual catalog metadata for all 76 generative engines
@@ -64,8 +73,13 @@ vectorwallgen/
     ├── engines_art.py        # Generative art and physics simulation engines (ART)
     ├── engines_3d_pro.py     # 3D/Artificial Life & PRO engines + unified renderer registry
     ├── engines_extra.py      # Additional SCI, ART, 3D/Life & PRO procedural engines
-    ├── widgets.py            # Custom rounded vector PillButton and HoverTooltip UI widgets
-    ├── gui.py                # Modern Tkinter studio GUI (v15.0) with search, DPI scaling, live preview & A/B view
+    ├── engines_next.py       # v15 simulations: Physarum, stable fluids, galaxy, Werner dunes, field lines ...
+    ├── engines_sim.py        # v16 simulations: Lenia, caustics, phyllotaxis, cymatics, space colonisation
+    ├── simdrive.py           # Simulation driver: fluid / wave / N-body transport of every pattern engine
+    ├── render_worker.py      # Process-pool render jobs (generate -> simulate -> post-process -> PNG)
+    ├── theme.py              # SOL (light) and LUNA (dark) interface design tokens
+    ├── widgets.py            # Vector UI kit: PillButton, ChipToggle, Switch, Slider, toasts, tooltips, tweens
+    ├── gui.py                # Tkinter studio GUI (v16.0): themes, page transitions, live preview & A/B view
     └── cli.py                # Interactive terminal CLI and headless auto-wallpaper runner
 ```
 
@@ -119,4 +133,4 @@ Built in collaboration with Claude. tbh ai made it completely
 ## Contributors
 
 - **[@sajdak00](https://github.com/sajdak00)**: author and maintainer
-- **Claude** (Anthropic): co-developer of v15.0 (new simulation engines, colour grading, GUI rework, bug fixes)
+- **Claude** (Anthropic): co-developer of v15.0 and v16.0 (simulation engines and driver, colour grading, SOL/LUNA GUI rework, bug fixes)

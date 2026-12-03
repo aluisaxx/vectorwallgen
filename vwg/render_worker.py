@@ -20,6 +20,7 @@ def render_job(job: dict) -> dict:
     from .i18n import tr
     from .engines_3d_pro import get_all_renderers
     from .postprocess import postprocess_svg_file, export_animated_html
+    from .simdrive import drive_svg, SIM_DRIVE_DEFAULT
     from .system_io import split_panorama_png
 
     if job.get("lang") in i18n.LANG_CHOICES:
@@ -35,6 +36,8 @@ def render_job(job: dict) -> dict:
     try:
         renderers = get_all_renderers(gpx_path=job.get("gpx", ""))
         renderers[job["mode_type"]](tw, th, job["seed"], job["palette"], svg_path)
+        fx = job.get("fx", {})
+        drive_svg(svg_path, job["mode_type"], job["seed"], fx.get("sim_drive", SIM_DRIVE_DEFAULT))
         postprocess_svg_file(svg_path, palette=job["palette"], **job.get("fx", {}))
         res["svg"] = svg_path
     except Exception as exc:  # report and bail out

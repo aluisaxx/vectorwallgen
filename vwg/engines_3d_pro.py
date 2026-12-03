@@ -6,7 +6,7 @@ from .engines_sci import (
     render_mode_map, render_mode_city, render_mode_world, render_mode_astro,
     render_mode_circuit, render_mode_abyss, render_mode_orbital, render_mode_quantum,
     render_mode_mycelium, render_mode_gravity, render_mode_chrono, render_mode_seismo,
-    render_mode_cybernet, render_mode_biolume, render_mode_cymatics, render_mode_topo_classic
+    render_mode_cybernet, render_mode_biolume, render_mode_topo_classic
 )
 from .engines_extra import (
     render_mode_magnetosphere, render_mode_sonar, render_mode_feynman, render_mode_kepler_orrery,
@@ -18,11 +18,12 @@ from .engines_next import (
     gen_attractor, gen_physarum, gen_fluid, gen_galaxy, gen_aurora, gen_truchet,
     gen_circle_pack, gen_dunes, gen_field_lines, gen_ripple, gen_retrowave
 )
+from .engines_sim import gen_lenia, gen_caustics, gen_phyllotaxis, gen_lsystem, render_mode_cymatics
 from .engines_art import (
     gen_vortex, gen_penrose, gen_reaction, gen_voronoi,
-    gen_flowfield, gen_boids, gen_lsystem, gen_bauhaus, gen_ukiyoe,
+    gen_flowfield, gen_boids, gen_bauhaus, gen_ukiyoe,
     gen_opart, gen_stained, gen_maze, gen_spirograph, gen_plasma,
-    gen_ridge, gen_phyllotaxis, gen_origami, gen_caustics, gen_diffraction
+    gen_ridge, gen_origami, gen_diffraction
 )
 
 def gen_lorenz3d(W, H, seed, pal, out_svg):
@@ -202,39 +203,6 @@ def gen_dla(W, H, seed, pal, out_svg):
     c.render(out_svg)
 
 
-def gen_lenia(W, H, seed, pal, out_svg):
-    rng = random.Random(seed)
-    c = CanvasComposer(W, H, seed, pal, "lab", "LENIA ARTIFICIAL LIFE // CONTINUOUS CELLULAR FIELD", "MULTI-RING MORPHOGENETIC ORGANISMS")
-    sc = c.sc
-    organisms = [(rng.uniform(c.x0 + 180 * sc, c.x0 + c.cw - 180 * sc), rng.uniform(c.y0 + 180 * sc, c.y0 + c.ch - 180 * sc),
-                  rng.uniform(85, 195) * sc, rng.randint(3, 8), rng.uniform(0, math.pi * 2)) for _ in range(9)]
-    nx, ny = 150, 86
-    field = []
-    for j in range(ny + 1):
-        py = c.y0 + (j / ny) * c.ch
-        row = []
-        for i in range(nx + 1):
-            px = c.x0 + (i / nx) * c.cw
-            val = 0.0
-            for ox, oy, rad, lobes, ph in organisms:
-                dx, dy = px - ox, py - oy
-                d, ang = math.hypot(dx, dy), math.atan2(dy, dx)
-                mod_r = rad * (1.0 + 0.18 * math.sin(ang * lobes + ph) + 0.08 * math.cos(ang * (lobes * 2) - ph))
-                norm_d = d / max(1.0, mod_r)
-                val += math.exp(-((norm_d - 0.78) / 0.16) ** 2) + 0.65 * math.exp(-((norm_d - 0.22) / 0.18) ** 2)
-            row.append(val)
-        field.append(row)
-    c.add('<g id="layer-contours">')
-    for idx_l, lv in enumerate([0.22, 0.38, 0.55, 0.72, 0.88]):
-        chains = chain_segments(marching_squares(field, c.cw, c.ch, lv))
-        if not chains:
-            continue
-        col = pal["accent"] if idx_l in (2, 4) else (pal["secondary"] if idx_l % 2 == 1 else pal["muted"])
-        c.add(f'<path d="{" ".join(catmull_rom_svg([(p[0] + c.x0, p[1] + c.y0) for p in ch], closed=True) for ch in chains)}" fill="none" stroke="{col}" stroke-width="{(2.1 if idx_l == 3 else 1.15)*sc:.2f}" opacity="0.84"/>')
-    c.add('</g>')
-    for ox, oy, _, _, _ in organisms:
-        c.add(f'<circle class="pulse-node" cx="{ox:.1f}" cy="{oy:.1f}" r="{6*sc:.1f}" fill="{pal["accent"]}"/>')
-    c.render(out_svg)
 
 
 def gen_escher(W, H, seed, pal, out_svg):

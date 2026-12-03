@@ -2010,74 +2010,6 @@ def render_mode_biolume(W, H, seed, palette, out_svg):
     write_svg(out_svg, "\n".join(parts))
 
 
-def render_mode_cymatics(W, H, seed, palette, out_svg):
-    rng = random.Random(seed)
-    sc = min(W / 2560.0, H / 1440.0)
-    margin = int(64 * sc)
-
-    nx = max(200, min(420, W // 9))
-    ny = max(140, min(300, H // 9))
-
-    n_mode = rng.randint(3, 8)
-    m_mode = rng.randint(4, 11)
-    k_mode = rng.randint(2, 6)
-    freq_hz = int(110 * (n_mode + m_mode) * 1.414)
-
-    def chladni(x, y):
-        u = (x - 0.5) * 2.0
-        v = (y - 0.5) * 2.0
-        w1 = math.cos(n_mode * math.pi * u) * math.cos(m_mode * math.pi * v)
-        w2 = math.cos(m_mode * math.pi * u) * math.cos(n_mode * math.pi * v)
-        w3 = 0.35 * math.sin(k_mode * math.pi * math.hypot(u, v))
-        return w1 - w2 + w3
-
-    grid = [[chladni(i / nx, j / ny) for i in range(nx + 1)] for j in range(ny + 1)]
-
-    parts = svg_header_and_frame(W, H, sc, margin, palette)
-    parts.append('<g id="sim-stage" clip-path="url(#mapBounds)">')
-
-    cx, cy = W * 0.50, H * 0.50
-    max_r = min(W, H) * 0.43
-    for r_i in range(1, 8):
-        parts.append(f'  <circle cx="{cx:.1f}" cy="{cy:.1f}" r="{max_r*(r_i/7.0):.1f}" fill="none" stroke="{palette["grid"]}" stroke-width="{0.75*sc:.2f}" stroke-dasharray="3,5" opacity="0.36"/>')
-
-    parts.append('<g id="layer-contours">')
-    levels = [-0.95 + 0.12 * k for k in range(17)]
-    for lv in levels:
-        is_nodal = abs(lv) < 0.05
-        chains = chain_segments(marching_squares(grid, W, H, lv))
-        d_chunks = [f"M {' L '.join(f'{p[0]:.1f},{p[1]:.1f}' for p in c)}" for c in chains]
-        if d_chunks:
-            col = palette["accent"] if is_nodal else (palette["water"] if lv > 0 else palette["contour_minor"])
-            sw = (2.1 if is_nodal else 0.85) * sc
-            op = "0.86" if is_nodal else "0.42"
-            parts.append(f'  <path d="{" ".join(d_chunks)}" fill="none" stroke="{col}" stroke-width="{sw:.2f}" opacity="{op}"/>')
-    parts.append('</g>')
-
-    for tr_i in range(4):
-        ang = (tr_i / 4.0) * math.pi * 2 + math.pi * 0.25
-        tx, ty = cx + math.cos(ang) * max_r * 0.55, cy + math.sin(ang) * max_r * 0.55
-        parts.append(f'  <circle class="pulse-node" cx="{tx:.1f}" cy="{ty:.1f}" r="{8*sc:.1f}" fill="{palette["bg_center"]}" stroke="{palette["accent"]}" stroke-width="{1.6*sc:.2f}"/>')
-        parts.append(f'  <text x="{tx+12*sc:.1f}" y="{ty+4*sc:.1f}" font-family="JetBrains Mono, monospace" font-size="{max(8,int(9.5*sc))}" font-weight="700" fill="{palette["text"]}">◈ PIEZO-0{tr_i+1}</text>')
-
-    parts.append("</g>")
-
-    harmonics = [abs(math.sin((h + 1) * n_mode * 0.7)) / (1 + h * 0.15) for h in range(16)]
-    pw, ph = int(345 * sc), int(106 * sc)
-    px0, py0 = margin + int(22 * sc), margin + int(22 * sc)
-    widget = build_hud_bars(
-        px0, py0, pw, ph, sc, palette, harmonics,
-        f"FFT HARMONICS // MODE ({n_mode},{m_mode})",
-        f"FUNDAMENTAL: {freq_hz} HZ // STANDING WAVE"
-    )
-
-    parts.extend(svg_footer_hud(
-        W, H, sc, margin, palette, seed, "CYMATICS-FFT",
-        f"CHLADNI RESONANCE // {freq_hz} HZ",
-        f"EIGENMODES N={n_mode}, M={m_mode}, K={k_mode}",
-        "ACOUSTIC PLATE 1:1", widget
-    ))
-    write_svg(out_svg, "\n".join(parts))
 
 
 def render_mode_topo_classic(W, H, seed, palette, out_svg):
@@ -2126,6 +2058,10 @@ def render_mode_topo_classic(W, H, seed, palette, out_svg):
 
     sun_x, sun_y = -0.7071, -0.7071
     shade_step = max(14, int(22 * sc))
+    # hillshade cells are blurred together so the relief reads as smooth terrain, not pixels
+    parts.append(f'<defs><filter id="hillSoft" x="-5%" y="-5%" width="110%" height="110%">'
+                 f'<feGaussianBlur stdDeviation="{shade_step * 0.7:.1f}"/></filter></defs>')
+    parts.append('<g filter="url(#hillSoft)">')
     for px in range(margin, W - margin, shade_step):
         for py in range(margin, H - margin, shade_step):
             u, v = px / W, py / H
@@ -2138,6 +2074,7 @@ def render_mode_topo_classic(W, H, seed, palette, out_svg):
             elif dot > 0.45:
                 op = min(0.16, (dot - 0.45) * 0.04)
                 parts.append(f'<rect x="{px}" y="{py}" width="{shade_step}" height="{shade_step}" fill="{palette["bg_center"]}" opacity="{op:.2f}"/>')
+    parts.append('</g>')
 
     river_paths = []
     for r_i in range(14):
