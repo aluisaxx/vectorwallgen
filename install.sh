@@ -3,7 +3,7 @@ set -euo pipefail
 
 APP_ID="vectorwallgen"
 APP_NAME="VectorWallGen"
-APP_VERSION="13.0"
+APP_VERSION="14.0"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 INSTALL_DIR="$HOME/.local/share/$APP_ID"
@@ -170,7 +170,7 @@ _vectorwallgen_complete() {
     cur="${COMP_WORDS[COMP_CWORD]}"
     prev="${COMP_WORDS[COMP_CWORD-1]}"
     opts="--cli --auto-wallpaper --type --mode --symmetry --mood --width --height --seed --out --gpx --split --signature --no-svg --no-html --lang --check --version --help"
-    engines="map city world astro circuit abyss orbital quantum mycelium gravity chrono seismo cybernet biolume cymatics topo_classic vortex attractor penrose reaction voronoi flowfield boids lsystem bauhaus ukiyoe opart stained maze spirograph plasma ridge phyllotaxis origami caustics diffraction lorenz3d klein3d iso3d dla lenia escher pulsar girih hilbert lensing engraving julia metatron turbine brutalism"
+    engines="map city world astro circuit abyss orbital quantum mycelium gravity chrono seismo cybernet biolume cymatics topo_classic vortex attractor penrose reaction voronoi flowfield boids lsystem bauhaus ukiyoe opart stained maze spirograph plasma ridge phyllotaxis origami caustics diffraction lorenz3d klein3d iso3d dla lenia escher pulsar girih hilbert lensing engraving julia metatron turbine brutalism magnetosphere sonar feynman kepler_orrery lissajous spiro_guilloche moire hyperbolic torus_knot mobius icosahedron celtic_knot astrolabe_pro cyber_circuit smith_chart"
     palettes="auto all curated all-24 sol midsol midluna luna eclipse blueprint phosphor mars cyberpunk amber arctic volcanic sakura monochrome parchment noir nordic terracotta bauhaus sumie biolume solarized lavender emerald"
     syms="none mirror-x mirror-y quad kaleido-6 kaleido-8 tile-2x2"
     moods="neutral golden nocturne aurora blueprint"
@@ -195,7 +195,7 @@ COMPEOF
 _arguments \
   '--cli[Run interactive text-mode CLI]' \
   '--auto-wallpaper[Generate and set desktop wallpaper]' \
-  '--type[Generative engine]:engine:(map city world astro circuit abyss orbital quantum mycelium gravity chrono seismo cybernet biolume cymatics topo_classic vortex attractor penrose reaction voronoi flowfield boids lsystem bauhaus ukiyoe opart stained maze spirograph plasma ridge phyllotaxis origami caustics diffraction lorenz3d klein3d iso3d dla lenia escher pulsar girih hilbert lensing engraving julia metatron turbine brutalism)' \
+  '--type[Generative engine]:engine:(map city world astro circuit abyss orbital quantum mycelium gravity chrono seismo cybernet biolume cymatics topo_classic vortex attractor penrose reaction voronoi flowfield boids lsystem bauhaus ukiyoe opart stained maze spirograph plasma ridge phyllotaxis origami caustics diffraction lorenz3d klein3d iso3d dla lenia escher pulsar girih hilbert lensing engraving julia metatron turbine brutalism magnetosphere sonar feynman kepler_orrery lissajous spiro_guilloche moire hyperbolic torus_knot mobius icosahedron celtic_knot astrolabe_pro cyber_circuit smith_chart)' \
   '--mode[Color palette]:palette:(auto all curated all-24 sol midsol midluna luna eclipse blueprint phosphor mars cyberpunk amber arctic volcanic sakura monochrome parchment noir nordic terracotta bauhaus sumie biolume solarized lavender emerald)' \
   '--symmetry[Symmetry mode]:symmetry:(none mirror-x mirror-y quad kaleido-6 kaleido-8 tile-2x2)' \
   '--mood[Atmospheric mood]:mood:(neutral golden nocturne aurora blueprint)' \
@@ -222,7 +222,7 @@ vectorwallgen \- 5K procedural vector and live HTML5 wallpaper generator for Lin
 .B vectorwallgen
 [\fIOPTIONS\fR]
 .SH DESCRIPTION
-VectorWallGen renders high-resolution 5K/8K vector scenes across 51 scientific and generative art engines, 24 curated palettes, multi-monitor splits, and interactive HTML5 live wallpapers.
+VectorWallGen renders high-resolution 5K/8K vector scenes across 66 scientific and generative art engines, 24 curated palettes, multi-monitor splits, and interactive HTML5 live wallpapers.
 .SH OPTIONS
 .TP
 .BR \-\-cli
@@ -271,8 +271,8 @@ Name=$APP_NAME
 Name[pl]=$APP_NAME
 GenericName=5K Procedural Wallpaper Generator
 GenericName[pl]=Generator proceduralnych tapet 5K
-Comment=51 scientific and artistic SVG engines, live HTML5 scenes, 24 palettes
-Comment[pl]=51 silnikow SVG naukowych i artystycznych, zywe sceny HTML5, 24 palety
+Comment=66 scientific and artistic SVG engines, live HTML5 scenes, 24 palettes
+Comment[pl]=66 silnikow SVG naukowych i artystycznych, zywe sceny HTML5, 24 palety
 Exec=$BIN_DIR/$APP_ID
 Icon=$APP_ID
 Terminal=false

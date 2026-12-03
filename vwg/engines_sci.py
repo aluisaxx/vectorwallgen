@@ -161,7 +161,7 @@ def render_mode_map(W, H, seed, palette, out_svg, gpx_path: str = ""):
                 gy = grid[j + 1][i] - grid[j - 1][i]
                 mag = math.hypot(gx, gy)
                 if mag > 0.022:
-                    hlen = min(13.0 * sc, mag * 105.0 * sc)
+                    hlen = min(14.0 * sc, mag * 105.0 * sc)
                     px, py = i * dx_w, j * dy_w
                     hatch_segs.append(f"M {px:.1f},{py:.1f} L {px + (gx/mag)*hlen:.1f},{py + (gy/mag)*hlen:.1f}")
     if hatch_segs:

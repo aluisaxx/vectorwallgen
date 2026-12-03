@@ -33,6 +33,7 @@ from .widgets import HoverTooltip, PillButton
 
 class Studio2026GUI(tk.Tk):
     def __init__(self):
+        self.ui_scale = 1.15
         super().__init__(className="vectorwallgen")
         try:
             _ico = os.path.expanduser("~/.local/share/vectorwallgen/icon.png")
@@ -53,7 +54,7 @@ class Studio2026GUI(tk.Tk):
             pass
 
         self.title(tr("app_title"))
-        self.geometry("1620x990")
+        self.geometry(f"{int(1680 * min(1.25, self.ui_scale))}x{int(1020 * min(1.25, self.ui_scale))}")
         self.minsize(1260, 820)
 
         # 2026 Obsidian Glass / Studio Color Tokens
@@ -121,6 +122,9 @@ class Studio2026GUI(tk.Tk):
         self.show_clock_var = tk.BooleanVar(value=True)
         self.neon_glow_var = tk.BooleanVar(value=False)
         self.film_grain_var = tk.BooleanVar(value=False)
+        self.chromatic_var = tk.BooleanVar(value=False)
+        self.scanlines_var = tk.BooleanVar(value=False)
+        self.vignette_var = tk.BooleanVar(value=False)
         self.clean_no_hud_var = tk.BooleanVar(value=False)
         self.keep_svg_var = tk.BooleanVar(value=True)
         self.cat_filter_var = tk.StringVar(value="ALL")
@@ -232,6 +236,12 @@ class Studio2026GUI(tk.Tk):
                 "show_clock": self.show_clock_var.get(),
                 "neon_glow": self.neon_glow_var.get(),
                 "film_grain": self.film_grain_var.get(),
+            "chromatic": self.chromatic_var.get(),
+            "scanlines": self.scanlines_var.get(),
+            "vignette": self.vignette_var.get(),
+                "chromatic": self.chromatic_var.get(),
+                "scanlines": self.scanlines_var.get(),
+                "vignette": self.vignette_var.get(),
                 "clean_no_hud": self.clean_no_hud_var.get(),
                 "keep_svg": self.keep_svg_var.get(),
             }
@@ -272,6 +282,9 @@ class Studio2026GUI(tk.Tk):
             self.show_clock_var.set(bool(st.get("show_clock", True)))
             self.neon_glow_var.set(bool(st.get("neon_glow", False)))
             self.film_grain_var.set(bool(st.get("film_grain", False)))
+            self.chromatic_var.set(bool(st.get("chromatic", False)))
+            self.scanlines_var.set(bool(st.get("scanlines", False)))
+            self.vignette_var.set(bool(st.get("vignette", False)))
             self.clean_no_hud_var.set(bool(st.get("clean_no_hud", False)))
             self.keep_svg_var.set(bool(st.get("keep_svg", True)))
             self._select_engine(st.get("engine", "map"))
@@ -535,7 +548,7 @@ class Studio2026GUI(tk.Tk):
         self.btn_render = PillButton(
             action_dock, text=tr("btn_generate"), bg_color=self.c_accent, fg_color=self.c_accent_fg,
             hover_color="#F7C455", border_color=self.c_accent, height=44, padx=18,
-            font=("Sans", 11, "bold"),
+            font=("Sans", max(11, int(11.5 * self.ui_scale)), "bold"),
             command=lambda: self._start_generation(draft_mode=False))
         self.btn_render.pack(fill="x")
 
@@ -651,9 +664,9 @@ class Studio2026GUI(tk.Tk):
             self.cat_rbs[cat_key] = rb
 
         tk.Entry(f_studio, textvariable=self.search_var, bg=self.c_card, fg=self.c_fg,
-                 insertbackground=self.c_fg, relief="flat", font=("Sans", 9),
+                 insertbackground=self.c_fg, relief="flat", font=("Sans", max(9, int(9.5 * self.ui_scale))),
                  highlightbackground=self.c_border, highlightthickness=1,
-                 ).pack(fill="x", padx=16, pady=(0, 6), ipady=5)
+                 ).pack(fill="x", padx=16, pady=(0, 6), ipady=int(7 * self.ui_scale))
 
         eng_frame = tk.Frame(f_studio, bg=self.c_bg,
                              highlightbackground=self.c_border, highlightthickness=1)
@@ -822,16 +835,19 @@ class Studio2026GUI(tk.Tk):
         self.sym_lbl.pack(fill="x", pady=(0, 3))
         sym_row = tk.Frame(sym_card, bg=self.c_card)
         sym_row.pack(fill="x", pady=(0, 8))
-        for s_val, s_key in (("none", "sym_none"), ("mirror-x", "sym_mx"),
-                             ("mirror-y", "sym_my"), ("quad", "sym_quad"),
-                             ("kaleido-6", "sym_rosette"), ("kaleido-8", "sym_octa"),
-                             ("tile-2x2", "sym_tile")):
+        for col_i in range(4):
+            sym_row.columnconfigure(col_i, weight=1, uniform="sym_grp")
+        for idx_s, (s_val, s_key) in enumerate((("none", "sym_none"), ("mirror-x", "sym_mx"),
+                                                ("mirror-y", "sym_my"), ("quad", "sym_quad"),
+                                                ("kaleido-6", "sym_rosette"), ("kaleido-8", "sym_octa"),
+                                                ("kaleido-12", "sym_k12"), ("spiral-4", "sym_spiral"),
+                                                ("radial-echo", "sym_echo"), ("tile-2x2", "sym_tile"))):
             rb = tk.Radiobutton(sym_row, text=tr(s_key), variable=self.sym_var, value=s_val,
                                 indicatoron=False, bg=self.c_panel, fg=self.c_fg,
                                 selectcolor=self.c_accent, relief="flat",
-                                font=("Sans", 7, "bold"), padx=5, pady=3,
-                                cursor="hand2")
-            rb.pack(side="left", padx=(0, 3))
+                                font=("Sans", max(8, int(8.2 * self.ui_scale)), "bold"), padx=4, pady=4,
+                                highlightthickness=1, highlightbackground=self.c_border, cursor="hand2")
+            rb.grid(row=idx_s // 4, column=idx_s % 4, sticky="ew", padx=2, pady=2)
             self.sym_rbs[s_key] = rb
 
         self.mood_lbl = tk.Label(sym_card, text=tr("mood_label"), bg=self.c_card, fg=self.c_fg,
@@ -839,15 +855,18 @@ class Studio2026GUI(tk.Tk):
         self.mood_lbl.pack(fill="x", pady=(0, 3))
         mood_row = tk.Frame(sym_card, bg=self.c_card)
         mood_row.pack(fill="x", pady=(0, 8))
-        for m_val, m_key in (("neutral", "mood_neutral"), ("golden", "mood_golden"),
-                             ("nocturne", "mood_nocturne"), ("aurora", "mood_aurora"),
-                             ("blueprint", "mood_blueprint")):
+        for col_i in range(4):
+            mood_row.columnconfigure(col_i, weight=1, uniform="mood_grp")
+        for idx_m, (m_val, m_key) in enumerate((("neutral", "mood_neutral"), ("golden", "mood_golden"),
+                                                ("nocturne", "mood_nocturne"), ("aurora", "mood_aurora"),
+                                                ("blueprint", "mood_blueprint"), ("cyber-bloom", "mood_cyber"),
+                                                ("solar-flare", "mood_solar"), ("crt-amber", "mood_crt"))):
             rb = tk.Radiobutton(mood_row, text=tr(m_key), variable=self.mood_var, value=m_val,
                                 indicatoron=False, bg=self.c_panel, fg=self.c_fg,
                                 selectcolor=self.c_sci, relief="flat",
-                                font=("Sans", 7, "bold"), padx=6, pady=3,
-                                cursor="hand2")
-            rb.pack(side="left", padx=(0, 3))
+                                font=("Sans", max(8, int(8.2 * self.ui_scale)), "bold"), padx=4, pady=4,
+                                highlightthickness=1, highlightbackground=self.c_border, cursor="hand2")
+            rb.grid(row=idx_m // 4, column=idx_m % 4, sticky="ew", padx=2, pady=2)
             self.mood_rbs[m_key] = rb
 
         self.sig_lbl = tk.Label(sym_card, text=tr("sig_label"), bg=self.c_card, fg=self.c_muted,
@@ -900,6 +919,9 @@ class Studio2026GUI(tk.Tk):
             (self.show_clock_var, "chk_clock", self.c_fg),
             (self.neon_glow_var, "chk_glow", self.c_fg),
             (self.film_grain_var, "chk_grain", self.c_fg),
+            (self.chromatic_var, "opt_chromatic", self.c_fg),
+            (self.scanlines_var, "opt_scanlines", self.c_fg),
+            (self.vignette_var, "opt_vignette", self.c_fg),
             (self.clean_no_hud_var, "chk_clean", self.c_fg),
             (self.keep_svg_var, "chk_svg", self.c_muted),
         ]
@@ -958,9 +980,9 @@ class Studio2026GUI(tk.Tk):
         dir_box = tk.Frame(f_auto, bg=self.c_panel)
         dir_box.pack(fill="x", padx=16, pady=(0, 18))
         tk.Entry(dir_box, textvariable=self.out_var, bg=self.c_card, fg=self.c_fg,
-                 insertbackground=self.c_fg, relief="flat", font=("Sans", 9),
+                 insertbackground=self.c_fg, relief="flat", font=("Sans", max(9, int(9.5 * self.ui_scale))),
                  highlightbackground=self.c_border, highlightthickness=1,
-                 ).pack(side="left", fill="x", expand=True, ipady=5)
+                 ).pack(side="left", fill="x", expand=True, ipady=int(7 * self.ui_scale))
         tk.Button(dir_box, text="...", bg=self.c_card, fg=self.c_fg,
                   activebackground=self.c_card_hover, relief="flat",
                   font=("Sans", 9, "bold"), padx=10, pady=4, cursor="hand2",
@@ -1214,7 +1236,7 @@ class Studio2026GUI(tk.Tk):
 
             star_lbl = tk.Label(row, text="\u2605" if is_fav else "\u2606", bg=bg_col,
                                 fg=self.c_accent if is_fav else self.c_muted,
-                                font=("Sans", 10), cursor="hand2")
+                                font=("Sans", max(10, int(10.5 * self.ui_scale))), cursor="hand2")
             star_lbl.pack(side="left", padx=(0, 5))
             star_lbl.bind("<Button-1>", lambda _e, k=key: self._toggle_favorite(k))
 
@@ -1270,7 +1292,7 @@ class Studio2026GUI(tk.Tk):
                                    font=("Monospace", 7, "bold"))
 
             t_lbl = tk.Label(row, text=title_txt, bg=self.c_panel, fg=self.c_fg,
-                             font=("Sans", 9), anchor="w")
+                             font=("Sans", max(9, int(9.5 * self.ui_scale))), anchor="w")
             t_lbl.pack(side="left", fill="x", expand=True)
 
             for widget in (row, b_lbl, swatch, t_lbl):
@@ -1550,7 +1572,13 @@ class Studio2026GUI(tk.Tk):
                     svg_path,
                     film_grain=opts["film_grain"], neon_glow=opts["neon_glow"],
                     clean_no_hud=opts["clean_no_hud"], stroke_scale=opts["stroke_scale"],
-                    symmetry=opts["symmetry"], mood=opts["mood"])
+                    symmetry=opts["symmetry"], mood=opts["mood"],
+                chromatic=self.chromatic_var.get()
+            ,
+                scanlines=self.scanlines_var.get()
+            ,
+                vignette=self.vignette_var.get()
+            )
             except Exception as exc:
                 self.after(0, self._log, f"[ERR] Render {base_name}: {exc}")
                 return (None, None, None)
@@ -1684,7 +1712,7 @@ class Studio2026GUI(tk.Tk):
             self.preview_canvas.create_text(cw * 0.5, ch * 0.5 - 14, text=tr("canvas_ph_1"),
                                             fill="#4E5D78", font=("Sans", 15, "bold"))
             self.preview_canvas.create_text(cw * 0.5, ch * 0.5 + 16, text=tr("canvas_ph_2"),
-                                            fill="#6E809E", font=("Sans", 10))
+                                            fill="#6E809E", font=("Sans", max(10, int(10.5 * self.ui_scale))))
             return
 
         try:

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-VectorWallGen // STUDIO v13.0 — Modular Entry Point
+VectorWallGen // STUDIO v14.0 — Modular Entry Point
 GUI:  python3 ultimatum_studio.py [--lang pl|en]
 CLI:  python3 ultimatum_studio.py --cli [--lang pl|en]
 Auto: python3 ultimatum_studio.py --auto-wallpaper --type astro --mode auto

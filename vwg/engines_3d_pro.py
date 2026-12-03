@@ -8,6 +8,12 @@ from .engines_sci import (
     render_mode_mycelium, render_mode_gravity, render_mode_chrono, render_mode_seismo,
     render_mode_cybernet, render_mode_biolume, render_mode_cymatics, render_mode_topo_classic
 )
+from .engines_extra import (
+    render_mode_magnetosphere, render_mode_sonar, render_mode_feynman, render_mode_kepler_orrery,
+    gen_lissajous, gen_spiro_guilloche, gen_moire, gen_hyperbolic,
+    gen_torus_knot, gen_mobius, gen_icosahedron,
+    gen_celtic_knot, gen_astrolabe_pro, gen_cyber_circuit, gen_smith_chart
+)
 from .engines_art import (
     gen_vortex, gen_attractor, gen_penrose, gen_reaction, gen_voronoi,
     gen_flowfield, gen_boids, gen_lsystem, gen_bauhaus, gen_ukiyoe,
@@ -597,5 +603,12 @@ def get_all_renderers(gpx_path: str = "") -> dict:
         "escher": gen_escher, "pulsar": gen_pulsar, "girih": gen_girih, "hilbert": gen_hilbert,
         "lensing": gen_lensing, "engraving": gen_engraving, "julia": gen_julia,
         "metatron": gen_metatron, "turbine": gen_turbine, "brutalism": gen_brutalism,
-    }
+        "magnetosphere": render_mode_magnetosphere, "sonar": render_mode_sonar,
+        "feynman": render_mode_feynman, "kepler_orrery": render_mode_kepler_orrery,
+        "lissajous": gen_lissajous, "spiro_guilloche": gen_spiro_guilloche,
+        "moire": gen_moire, "hyperbolic": gen_hyperbolic,
+        "torus_knot": gen_torus_knot, "mobius": gen_mobius, "icosahedron": gen_icosahedron,
+        "celtic_knot": gen_celtic_knot, "astrolabe_pro": gen_astrolabe_pro,
+        "cyber_circuit": gen_cyber_circuit, "smith_chart": gen_smith_chart,
+            }
 
