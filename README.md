@@ -29,6 +29,33 @@ Procedural 5K/8K vector and live HTML5 wallpaper studio for Linux. Generates cri
 - `rsvg-convert` (`librsvg2-bin` / `librsvg`) for rasterizing SVG to PNG
 - **Optional acceleration:** `numpy` and `Pillow` (automatically used when available for faster PDE/grid math and Lanczos preview scaling; falls back cleanly to the Python standard library)
 
+## Project Structure
+
+VectorWallGen v13.0 is organized into a modular Python package (`vwg/`) with a lightweight entry point (`ultimatum_studio.py`), making it straightforward to add new generative engines, palettes, or desktop integrations:
+
+```text
+vectorwallgen/
+├── ultimatum_studio.py       # Lightweight CLI & GUI entry point
+├── install.sh                # Distribution-aware Linux installer & completion setup
+├── LICENSE                   # GNU General Public License v3.0
+├── README.md                 # Project documentation
+└── vwg/
+    ├── __init__.py           # Package metadata and version constants (v13.0)
+    ├── i18n.py               # PL/EN localization dictionaries and translation helpers
+    ├── palettes.py           # 24 curated palettes, custom RGB builder, and starter presets
+    ├── catalog.py            # Bilingual catalog metadata for all 51 generative engines
+    ├── geometry.py           # Marching squares, Catmull-Rom splines, FBM/Curl noise, GPX & HUD charts
+    ├── composer.py           # UTM frame templates, CanvasComposer, and involute gear builders
+    ├── postprocess.py        # Symmetry modes, atmospheric moods, SVG filters & HTML5 live export
+    ├── system_io.py          # Wayland/X11 wallpaper setters, multi-monitor split & systemd timer
+    ├── engines_sci.py        # 16 scientific, cartographic, and engineering engines (SCI)
+    ├── engines_art.py        # 20 generative art and physics simulation engines (ART)
+    ├── engines_3d_pro.py     # 15 3D/Artificial Life & PRO engines + unified renderer registry
+    ├── widgets.py            # Custom rounded vector PillButton and HoverTooltip UI widgets
+    ├── gui.py                # Modern Tkinter studio GUI with live preview and A/B split view
+    └── cli.py                # Interactive terminal CLI and headless auto-wallpaper runner
+```
+
 ## Installation
 
 ```bash
