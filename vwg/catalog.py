@@ -330,6 +330,11 @@ ENGINES_CATALOG = [
      {"pl": "Wzrost r\u00f3\u017cnicowy (koral)", "en": "Differential growth (coral)"},
      {"pl": "Zamkni\u0119ta krzywa ro\u015bnie i fałduje si\u0119 jak koral m\u00f3zgowy",
       "en": "A closed curve grows and folds like brain coral"}),
+    # ---- v17 engines
+    ("canopy", "ART",
+     {"pl": "Drzewa L-systemu (klasyczne)", "en": "L-system trees (classic)"},
+     {"pl": "Klasyczna gramatyka Lindenmayera: proste gałęzie, kwiaty na końcach, korony uginają się na wietrze",
+      "en": "Classic Lindenmayer grammar: straight branches, blossoms at the tips, crowns bending in the wind"}),
 ]
 
 

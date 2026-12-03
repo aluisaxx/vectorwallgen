@@ -7,7 +7,7 @@
   <summary>Generate scientific and artistic wallpapers</summary>
   <description>
     <p>
-      VectorWallGen renders wallpapers up to 5K and beyond from 82 engines: real simulations such as
+      VectorWallGen renders wallpapers up to 5K and beyond from 83 engines: real simulations such as
       fluids, hydraulic erosion, crystal growth and magnetic fields, maps, astronomy charts and
       generative art, with 24 palettes, symmetry, moods and colour grading.
     </p>
@@ -30,6 +30,7 @@
     <control>keyboard</control>
   </supports>
   <releases>
+    <release version="17.1" date="2026-12-03"/>
     <release version="17.0" date="2026-12-03"/>
     <release version="16.4" date="2026-12-03"/>
   </releases>

@@ -162,9 +162,8 @@ def _render_frame(task):
             if task["strength"] > 0:
                 from .simdrive import simulate_flowmap, svg_size
                 W, H = svg_size(svg)
-                from .simdrive import rigid_for
                 svg, _n = drive_svg_text(svg, simulate_flowmap(W, H, task["seed"], task["mode"], task["strength"]),
-                                         rigid=rigid_for(task["mode"]))
+                                         style=task.get("style"), rigid=task["mode"] == "wave")
             flows = None
         else:
             svg = frame_svg(_WORKER_CACHE["base"], t, task["loop_s"])
@@ -176,7 +175,7 @@ def _render_frame(task):
             else:                 # still frame is D1: rotate between two flow states
                 a, b = math.cos(ang), math.sin(ang)
             svg, _n = drive_svg_text(svg, _mix_flow(flows["f1"], flows["f2"], a, b),
-                                     rigid=flows.get("mode") == "wave")
+                                     style=flows.get("style"), rigid=flows.get("mode") == "wave")
         frame = os.path.join(task["dir"], f"frame-{i:05d}")
         write_svg(frame + ".svg", svg)
         postprocess_svg_file(frame + ".svg", palette=task["palette"], **task["fx"])
@@ -195,7 +194,7 @@ def render_live_loop(job, out_path, seconds=LIVE_SECONDS, fps=LIVE_FPS, progress
     ``{"ok", "video", "poster", "frames", "secs", "error"}``.
     """
     from .engines_3d_pro import get_all_renderers
-    from .simdrive import SIM_DRIVE_DEFAULT, sim_mode_for, simulate_flowmap, svg_size
+    from .simdrive import SIM_DRIVE_DEFAULT, sim_mode_for, simulate_flowmap, svg_size, drive_style
     from .postprocess import _find_group
 
     t0 = time.time()
@@ -213,6 +212,7 @@ def render_live_loop(job, out_path, seconds=LIVE_SECONDS, fps=LIVE_FPS, progress
         engine, seed = job["mode_type"], job["seed"]
         fx = dict(job.get("fx", {}))
         drive = float(fx.pop("sim_drive", SIM_DRIVE_DEFAULT) or 0.0)
+        look = fx.pop("sim_look", "auto")
         base_path = os.path.join(tmp, "base.svg")
         get_all_renderers(gpx_path=job.get("gpx", ""))[engine](job["width"], job["height"], seed,
                                                                 job["palette"], base_path)
@@ -224,13 +224,14 @@ def render_live_loop(job, out_path, seconds=LIVE_SECONDS, fps=LIVE_FPS, progress
         if native:
             mode, gain = "wave", 0.35
         strength = max(0.0, min(1.5, drive)) * gain
-        if strength > 0 and _find_group(base, "sim-stage"):
+        style = drive_style(mode, look)
+        if style is not None and strength > 0 and _find_group(base, "sim-stage"):
             W, H = svg_size(base)
             f1 = simulate_flowmap(W, H, seed, mode, strength)
             f2 = simulate_flowmap(W, H, seed + 7919, mode, strength)
             flows_path = os.path.join(tmp, "flows.json")
             with open(flows_path, "w", encoding="utf-8") as fh:
-                json.dump({"native": native, "mode": mode, "f1": list(f1), "f2": list(f2)}, fh)
+                json.dump({"native": native, "mode": mode, "style": style, "f1": list(f1), "f2": list(f2)}, fh)
         say(f"[LIVE] {engine}: {n} frames, {seconds:.0f} s loop at {fps} fps, motion: {mode}")
         tasks = [{"index": i, "t": i / n, "loop_s": seconds, "base": base_path, "flows": flows_path,
                   "dir": tmp, "palette": job["palette"], "fx": fx, "w": job["width"], "h": job["height"]}
@@ -295,7 +296,7 @@ def render_timelapse(job, out_path, seconds=6.0, fps=24, hold_s=1.5, progress=No
     dict as :func:`render_live_loop`.
     """
     from .engines_3d_pro import get_all_renderers
-    from .simdrive import SIM_DRIVE_DEFAULT, sim_mode_for
+    from .simdrive import SIM_DRIVE_DEFAULT, sim_mode_for, drive_style
 
     t0 = time.time()
     res = {"ok": False, "video": None, "poster": None, "frames": 0, "secs": 0.0, "error": None}
@@ -304,6 +305,7 @@ def render_timelapse(job, out_path, seconds=6.0, fps=24, hold_s=1.5, progress=No
     mode, gain = sim_mode_for(engine)
     fx = dict(job.get("fx", {}))
     target = max(0.0, min(1.5, float(fx.pop("sim_drive", SIM_DRIVE_DEFAULT) or 0.0)))
+    style = drive_style(mode, fx.pop("sim_look", "auto")) or drive_style(mode, "auto")
     if mode is None:
         res["error"] = f"{engine} is a native simulation: there is no simulation drive to time-lapse"
         return res
@@ -327,7 +329,7 @@ def render_timelapse(job, out_path, seconds=6.0, fps=24, hold_s=1.5, progress=No
         for i in range(n):
             u = i / max(1, n - 1)
             e = u * u * (3 - 2 * u)            # smoothstep: starts and lands gently
-            tasks.append({"index": i, "t": u, "timelapse": True, "strength": target * gain * e, "mode": mode,
+            tasks.append({"index": i, "t": u, "timelapse": True, "strength": target * gain * e, "mode": mode, "style": style,
                           "seed": job["seed"], "loop_s": seconds, "base": base_path, "flows": None, "dir": tmp,
                           "palette": job["palette"], "fx": fx, "w": job["width"], "h": job["height"]})
         _run_and_encode(tasks, tmp, fps, out_path, res, progress, workers, poster_index=n - 1, hold_s=hold_s)

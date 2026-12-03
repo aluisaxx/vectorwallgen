@@ -148,8 +148,10 @@ def run_cli_mode(args):
         renderers[mode_type](width, height, seed, pal_copy, svg_path)
         sd = getattr(args, "sim_drive", None)
         last_job = {"mode_type": mode_type, "seed": seed, "palette": pal_copy, "gpx": args.gpx,
-                    "fx": dict(fx, sim_drive=SIM_DRIVE_DEFAULT if sd is None else sd), "base_name": base_name}
-        drive_svg(svg_path, mode_type, seed, SIM_DRIVE_DEFAULT if sd is None else sd)
+                    "fx": dict(fx, sim_drive=SIM_DRIVE_DEFAULT if sd is None else sd,
+                               sim_look=getattr(args, "sim_look", "auto")), "base_name": base_name}
+        drive_svg(svg_path, mode_type, seed, SIM_DRIVE_DEFAULT if sd is None else sd,
+                  look=getattr(args, "sim_look", "auto"))
         postprocess_svg_file(svg_path, palette=pal_copy, **fx)
 
         if export_html:

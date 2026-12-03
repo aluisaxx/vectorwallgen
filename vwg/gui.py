@@ -160,6 +160,7 @@ class Studio2026GUI(tk.Tk):
         self.duotone_var = tk.BooleanVar(value=False)
         self.paper_var = tk.BooleanVar(value=False)
         self.sim_drive_var = tk.DoubleVar(value=SIM_DRIVE_DEFAULT)
+        self.sim_look_var = tk.StringVar(value="auto")   # pattern / hybrid / simulation / auto
         self.res_var = tk.StringVar(value="")
         self.grade_vars = {k: tk.DoubleVar(value=0.0) for k in
                            ("exposure", "contrast", "saturation", "hue_shift", "temperature", "bloom")}
@@ -172,6 +173,7 @@ class Studio2026GUI(tk.Tk):
         for _gv in self.grade_vars.values():
             _gv.trace_add("write", self._on_grade_change)
         self.sim_drive_var.trace_add("write", lambda *_a: self._update_sim_hint())
+        self.sim_look_var.trace_add("write", lambda *_a: self._update_sim_hint())
         self.width_var.trace_add("write", lambda *_a: self._update_summary())
         self.height_var.trace_add("write", lambda *_a: self._update_summary())
         self.seed_var.trace_add("write", lambda *_a: self._update_summary())
@@ -181,7 +183,7 @@ class Studio2026GUI(tk.Tk):
         self._shown_key = None             # recipe (minus look settings) of the picture on the stage
         self._quick = {"inflight": False, "pending": False, "token": 0, "files": []}
         self._look_job = None
-        for _v in (self.sim_drive_var, self.stroke_scale_var, self.sym_var, self.mood_var, self.neon_glow_var,
+        for _v in (self.sim_drive_var, self.sim_look_var, self.stroke_scale_var, self.sym_var, self.mood_var, self.neon_glow_var,
                    self.film_grain_var, self.clean_no_hud_var, self.chromatic_var, self.scanlines_var,
                    self.vignette_var, self.duotone_var, self.paper_var):
             _v.trace_add("write", self._on_look_change)
@@ -191,7 +193,7 @@ class Studio2026GUI(tk.Tk):
         self._restoring = False
         for _v in [self.width_var, self.height_var, self.seed_var, self.split_var, self.sig_var, self.sym_var,
                    self.mood_var, self.stroke_scale_var, self.html_speed_var, self.sim_drive_var,
-                   self.neon_glow_var, self.film_grain_var, self.clean_no_hud_var, self.chromatic_var,
+                   self.sim_look_var, self.neon_glow_var, self.film_grain_var, self.clean_no_hud_var, self.chromatic_var,
                    self.scanlines_var, self.vignette_var, self.duotone_var, self.paper_var,
                    *self.grade_vars.values()]:
             _v.trace_add("write", self._snapshot_soon)
@@ -318,6 +320,7 @@ class Studio2026GUI(tk.Tk):
                 "grade": {k: round(v.get(), 3) for k, v in self.grade_vars.items()},
                 "active_tab": self.active_tab, "ui_theme": self.ui_theme_name,
                 "sim_drive": round(float(self.sim_drive_var.get()), 3),
+                "sim_look": self.sim_look_var.get(),
                 "scene": bool(self.scene_var.get()), "weather_loc": self.weather_loc_var.get(),
                 "live_audio": bool(self.live_audio_var.get()),
             }
@@ -350,6 +353,8 @@ class Studio2026GUI(tk.Tk):
                 if k in self.grade_vars:
                     self.grade_vars[k].set(float(v))
             self.sim_drive_var.set(float(st.get("sim_drive", SIM_DRIVE_DEFAULT)))
+            if st.get("sim_look") in ("auto", "pattern", "hybrid", "simulation"):
+                self.sim_look_var.set(st["sim_look"])
             self.scene_var.set(bool(st.get("scene", False)))
             self.live_audio_var.set(bool(st.get("live_audio", False)))
             self.weather_loc_var.set(str(st.get("weather_loc", "")))
@@ -955,6 +960,9 @@ class Studio2026GUI(tk.Tk):
                   command=lambda: self._apply_monitor_span(self.split_var.get())).pack(side="right")
 
         card = self._card(page, "card_sim")
+        Segmented(card, [("auto", tr("look_auto")), ("pattern", tr("look_pattern")),
+                         ("hybrid", tr("look_hybrid")), ("simulation", tr("look_sim"))],
+                  self.sim_look_var, height=32, width=INSPECTOR_W - 76).pack(fill="x", pady=(0, 12))
         row = tk.Frame(card, bg=t["card"])
         row.pack(fill="x")
         self.sim_val_lbl = tk.Label(row, text="", bg=t["card"], fg=t["d3"], font=F(10, "bold", "mono"), width=5,
@@ -1487,8 +1495,11 @@ class Studio2026GUI(tk.Tk):
             if mode is None:
                 lbl.configure(text=tr("sim_native", engine=self.selected_engine.upper()))
             else:
+                from .simdrive import drive_style
+                style = drive_style(mode, self.sim_look_var.get())
                 lbl.configure(text=tr("sim_mode_" + mode, engine=self.selected_engine.upper())
-                              + ("" if v > 0 else "  " + tr("sim_off")))
+                              + ("" if v > 0 else "  " + tr("sim_off")) + "\n"
+                              + tr("look_hint_" + (style or "pattern")))
         except tk.TclError:
             pass
 
@@ -1542,6 +1553,7 @@ class Studio2026GUI(tk.Tk):
         }
         fx.update({k: float(v.get()) for k, v in self.grade_vars.items()})
         fx["sim_drive"] = float(self.sim_drive_var.get())
+        fx["sim_look"] = self.sim_look_var.get()
         return fx
 
     def _apply_curated_preset(self, preset):
@@ -1606,6 +1618,7 @@ class Studio2026GUI(tk.Tk):
             "duotone": self.duotone_var.get(), "paper": self.paper_var.get(),
             "grade": {k: round(v.get(), 3) for k, v in self.grade_vars.items()},
             "sim_drive": round(float(self.sim_drive_var.get()), 3),
+            "sim_look": self.sim_look_var.get(),
         }
 
     def _apply_preset_dict(self, data):
@@ -1624,6 +1637,8 @@ class Studio2026GUI(tk.Tk):
             self.stroke_scale_var.set(float(data.get("stroke_scale", 1.0)))
             self.html_speed_var.set(float(data.get("html_speed", 1.0)))
             self.sim_drive_var.set(float(data.get("sim_drive", SIM_DRIVE_DEFAULT)))
+            self.sim_look_var.set(data.get("sim_look", "auto") if data.get("sim_look") in
+                                  ("auto", "pattern", "hybrid", "simulation") else "auto")
             for name in ("neon_glow", "film_grain", "clean_no_hud", "chromatic", "scanlines", "vignette",
                          "duotone", "paper"):
                 getattr(self, f"{name}_var").set(bool(data.get(name, False)))

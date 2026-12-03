@@ -70,6 +70,7 @@ SMART_PAIRINGS = {
     "ants": ("parchment", "terracotta", "luna", "midsol"),
     "lightning": ("eclipse", "luna", "midluna", "noir"),
     "growth": ("sakura", "parchment", "emerald", "midluna"),
+    "canopy": ("sumie", "parchment", "sakura", "noir"),
     "map": ("sol", "nordic", "parchment"),
     "city": ("blueprint", "noir", "sol"),
     "world": ("nordic", "sol", "midluna"),

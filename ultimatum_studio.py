@@ -22,7 +22,7 @@ def main():
     parser.add_argument("--check", action="store_true", help="Check system dependencies and exit")
     parser.add_argument("--cli", action="store_true", help="Run interactive text-mode CLI")
     parser.add_argument("--auto-wallpaper", action="store_true", help="Generate and set wallpaper without GUI")
-    parser.add_argument("--type", default="map", help="Engine key (82 available, see --list)")
+    parser.add_argument("--type", default="map", help="Engine key (83 available, see --list)")
     parser.add_argument("--list", action="store_true", help="List all engines and exit")
     parser.add_argument("--mode", default="auto", help="Palette name or 'auto'")
     parser.add_argument("--scene", action="store_true",
@@ -45,6 +45,10 @@ def main():
     fx.add_argument("--hue", type=float, default=0.0, help="Hue shift in degrees")
     fx.add_argument("--sim-drive", dest="sim_drive", type=float, default=None,
                     help="Simulation drive 0-1.5: how far fluid/wave/gravity sims carry pattern engines (default 0.6)")
+    fx.add_argument("--sim-look", dest="sim_look", default="auto",
+                    choices=("auto", "pattern", "hybrid", "simulation"),
+                    help="How the simulation moves the picture: pattern (as drawn), hybrid (shapes float, lines "
+                         "stay straight), simulation (shapes bend), auto (hybrid for geometric engines)")
     fx.add_argument("--temperature", type=float, default=0.0, help="White balance -1 (cool) .. 1 (warm)")
     fx.add_argument("--duotone", action="store_true", help="Palette tritone grade")
     fx.add_argument("--paper", action="store_true", help="Embossed paper texture overlay")

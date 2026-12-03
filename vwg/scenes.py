@@ -46,7 +46,7 @@ SCENES = {
                "moods": ("neutral", "aurora")},
     "night":  {"engines": ("galaxy", "astro", "orbital", "aurora", "lensing"), "palettes": ("luna", "eclipse", "noir"),
                "moods": ("nocturne", "aurora", "neutral")},
-    "spring": {"engines": ("phyllotaxis", "lsystem", "growth", "circle_pack"), "palettes": ("sakura", "sol", "emerald", "biolume"),
+    "spring": {"engines": ("phyllotaxis", "lsystem", "canopy", "growth", "circle_pack"), "palettes": ("sakura", "sol", "emerald", "biolume"),
                "moods": ("neutral", "golden")},
     "summer": {"engines": ("dunes", "caustics", "ripple", "reaction"), "palettes": ("sol", "midsol", "solarized", "lavender"),
                "moods": ("neutral", "golden", "teal-orange")},

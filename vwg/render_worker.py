@@ -38,7 +38,8 @@ def render_job(job: dict) -> dict:
         renderers = get_all_renderers(gpx_path=job.get("gpx", ""))
         renderers[job["mode_type"]](tw, th, job["seed"], job["palette"], svg_path)
         fx = job.get("fx", {})
-        drive_svg(svg_path, job["mode_type"], job["seed"], fx.get("sim_drive", SIM_DRIVE_DEFAULT))
+        drive_svg(svg_path, job["mode_type"], job["seed"], fx.get("sim_drive", SIM_DRIVE_DEFAULT),
+                  look=fx.get("sim_look", "auto"))
         postprocess_svg_file(svg_path, palette=job["palette"], **job.get("fx", {}))
         res["svg"] = svg_path
     except Exception as exc:  # report and bail out
@@ -106,7 +107,7 @@ def quick_job(job: dict) -> dict:
     """
     from .engines_3d_pro import get_all_renderers
     from .postprocess import postprocess_svg_file
-    from .simdrive import SIM_DRIVE_DEFAULT, sim_mode_for, simulate_flowmap, drive_svg_text, svg_size, rigid_for
+    from .simdrive import SIM_DRIVE_DEFAULT, sim_mode_for, simulate_flowmap, drive_svg_text, svg_size, drive_style
     from .composer import write_svg
     from .raster import rasterize
 
@@ -124,7 +125,8 @@ def quick_job(job: dict) -> dict:
         fx = dict(job.get("fx", {}))
         strength = max(0.0, min(1.5, float(fx.pop("sim_drive", SIM_DRIVE_DEFAULT) or 0.0)))
         mode, gain = sim_mode_for(job["mode_type"])
-        if mode is not None and strength > 0 and 'id="sim-stage"' in svg:
+        style = drive_style(mode, fx.pop("sim_look", "auto"))
+        if style is not None and strength > 0 and 'id="sim-stage"' in svg:
             key = (base_path, round(strength, 3))
             flow = _FLOW_CACHE.get(key)
             if flow is None:
@@ -133,7 +135,7 @@ def quick_job(job: dict) -> dict:
                 if len(_FLOW_CACHE) > 24:
                     _FLOW_CACHE.clear()
                 _FLOW_CACHE[key] = flow
-            svg, _n = drive_svg_text(svg, flow, rigid=rigid_for(mode))
+            svg, _n = drive_svg_text(svg, flow, style=style)
         write_svg(svg_path, svg)
         postprocess_svg_file(svg_path, palette=job["palette"], **fx)
         rasterize(svg_path, png_path, job["raster_w"], job["raster_h"], timeout=120)

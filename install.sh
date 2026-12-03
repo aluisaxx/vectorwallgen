@@ -3,7 +3,7 @@ set -euo pipefail
 
 APP_ID="vectorwallgen"
 APP_NAME="VectorWallGen"
-APP_VERSION="17.0"
+APP_VERSION="17.1"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 INSTALL_DIR="$HOME/.local/share/$APP_ID"
@@ -169,8 +169,8 @@ _vectorwallgen_complete() {
     COMPREPLY=()
     cur="${COMP_WORDS[COMP_CWORD]}"
     prev="${COMP_WORDS[COMP_CWORD-1]}"
-    opts="--cli --auto-wallpaper --type --mode --symmetry --mood --width --height --seed --out --gpx --split --signature --monitors --pair --pair-stop --no-svg --no-html --live --timelapse --live-play --live-stop --live-seconds --live-fps --live-audio --scene --weather --palette-from --lang --check --version --help"
-    engines="map city world astro circuit abyss orbital quantum mycelium gravity chrono seismo cybernet biolume cymatics topo_classic vortex attractor penrose reaction voronoi flowfield boids lsystem bauhaus ukiyoe opart stained maze spirograph plasma ridge phyllotaxis origami caustics diffraction lorenz3d klein3d iso3d dla lenia escher pulsar girih hilbert lensing engraving julia metatron turbine brutalism magnetosphere sonar feynman kepler_orrery lissajous spiro_guilloche moire hyperbolic torus_knot mobius icosahedron celtic_knot astrolabe_pro cyber_circuit smith_chart physarum fluid galaxy aurora truchet circle_pack dunes field_lines ripple retrowave erosion crystal magnetic ants lightning growth"
+    opts="--cli --auto-wallpaper --type --mode --symmetry --mood --width --height --seed --out --gpx --split --signature --monitors --pair --pair-stop --no-svg --no-html --live --timelapse --live-play --live-stop --live-seconds --live-fps --live-audio --sim-look --scene --weather --palette-from --lang --check --version --help"
+    engines="map city world astro circuit abyss orbital quantum mycelium gravity chrono seismo cybernet biolume cymatics topo_classic vortex attractor penrose reaction voronoi flowfield boids lsystem bauhaus ukiyoe opart stained maze spirograph plasma ridge phyllotaxis origami caustics diffraction lorenz3d klein3d iso3d dla lenia escher pulsar girih hilbert lensing engraving julia metatron turbine brutalism magnetosphere sonar feynman kepler_orrery lissajous spiro_guilloche moire hyperbolic torus_knot mobius icosahedron celtic_knot astrolabe_pro cyber_circuit smith_chart physarum fluid galaxy aurora truchet circle_pack dunes field_lines ripple retrowave erosion crystal magnetic ants lightning growth canopy"
     palettes="auto all curated all-24 sol midsol midluna luna eclipse blueprint phosphor mars cyberpunk amber arctic volcanic sakura monochrome parchment noir nordic terracotta bauhaus sumie biolume solarized lavender emerald"
     syms="none mirror-x mirror-y quad kaleido-6 kaleido-8 tile-2x2"
     moods="neutral golden nocturne aurora blueprint"
@@ -184,6 +184,7 @@ _vectorwallgen_complete() {
         --lang) COMPREPLY=( $(compgen -W "$langs" -- "$cur") ); return 0 ;;
         --split) COMPREPLY=( $(compgen -W "1 2 3" -- "$cur") ); return 0 ;;
         --timelapse) COMPREPLY=( $(compgen -W "mp4 gif" -- "$cur") ); return 0 ;;
+        --sim-look) COMPREPLY=( $(compgen -W "auto pattern hybrid simulation" -- "$cur") ); return 0 ;;
         --out|--gpx|--live-play|--palette-from) COMPREPLY=( $(compgen -f -- "$cur") ); return 0 ;;
     esac
     COMPREPLY=( $(compgen -W "$opts" -- "$cur") )
@@ -196,7 +197,7 @@ COMPEOF
 _arguments \
   '--cli[Run interactive text-mode CLI]' \
   '--auto-wallpaper[Generate and set desktop wallpaper]' \
-  '--type[Generative engine]:engine:(map city world astro circuit abyss orbital quantum mycelium gravity chrono seismo cybernet biolume cymatics topo_classic vortex attractor penrose reaction voronoi flowfield boids lsystem bauhaus ukiyoe opart stained maze spirograph plasma ridge phyllotaxis origami caustics diffraction lorenz3d klein3d iso3d dla lenia escher pulsar girih hilbert lensing engraving julia metatron turbine brutalism magnetosphere sonar feynman kepler_orrery lissajous spiro_guilloche moire hyperbolic torus_knot mobius icosahedron celtic_knot astrolabe_pro cyber_circuit smith_chart physarum fluid galaxy aurora truchet circle_pack dunes field_lines ripple retrowave erosion crystal magnetic ants lightning growth)' \
+  '--type[Generative engine]:engine:(map city world astro circuit abyss orbital quantum mycelium gravity chrono seismo cybernet biolume cymatics topo_classic vortex attractor penrose reaction voronoi flowfield boids lsystem bauhaus ukiyoe opart stained maze spirograph plasma ridge phyllotaxis origami caustics diffraction lorenz3d klein3d iso3d dla lenia escher pulsar girih hilbert lensing engraving julia metatron turbine brutalism magnetosphere sonar feynman kepler_orrery lissajous spiro_guilloche moire hyperbolic torus_knot mobius icosahedron celtic_knot astrolabe_pro cyber_circuit smith_chart physarum fluid galaxy aurora truchet circle_pack dunes field_lines ripple retrowave erosion crystal magnetic ants lightning growth canopy)' \
   '--mode[Color palette]:palette:(auto all curated all-24 sol midsol midluna luna eclipse blueprint phosphor mars cyberpunk amber arctic volcanic sakura monochrome parchment noir nordic terracotta bauhaus sumie biolume solarized lavender emerald)' \
   '--symmetry[Symmetry mode]:symmetry:(none mirror-x mirror-y quad kaleido-6 kaleido-8 tile-2x2)' \
   '--mood[Atmospheric mood]:mood:(neutral golden nocturne aurora blueprint)' \
@@ -219,6 +220,7 @@ _arguments \
   '--live-seconds[Loop length in seconds]:seconds:' \
   '--live-fps[Loop frame rate]:fps:' \
   '--live-audio[The live wallpaper reacts to music]' \
+  '--sim-look[How the simulation moves the picture]:look:(auto pattern hybrid simulation)' \
   '--scene[Pick engine, palette and mood from the time, season and weather]' \
   '--weather[Location for --scene weather]:lat,lon:' \
   '--palette-from[Build the palette from a photo]:image:_files -g "*.(png|jpg|jpeg|webp)"' \
@@ -277,6 +279,9 @@ Stop the animated wallpaper.
 .TP
 .BR \-\-live\-audio
 With \-\-live or \-\-live\-play: the loop reacts to the music the computer plays (mpvpaper or xwinwrap + mpv, and parec or pw\-record).
+.TP
+.BR \-\-sim\-look " " \fIauto|pattern|hybrid|simulation\fR
+How the simulation moves the picture: pattern keeps the engine's design as drawn, hybrid carries every shape as a whole (lines stay straight), simulation bends the shapes. auto (default) uses hybrid for the geometric engines.
 .TP
 .BR \-\-scene
 With \-\-auto\-wallpaper: pick the engine, palette and mood from the time of day, the season and the weather.

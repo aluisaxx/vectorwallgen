@@ -1,10 +1,10 @@
 # VectorWallGen
 
-Procedural 5K/8K vector and live HTML5 wallpaper studio for Linux. Generates crisp, resolution-independent scientific simulations, cartographic maps, mathematical fractals, and animated browser wallpapers across **82 generative engines** and **24 curated color palettes** (plus custom 4-HEX palettes).
+Procedural 5K/8K vector and live HTML5 wallpaper studio for Linux. Generates crisp, resolution-independent scientific simulations, cartographic maps, mathematical fractals, and animated browser wallpapers across **83 generative engines** and **24 curated color palettes** (plus custom 4-HEX palettes).
 
 ## Features
 
-- **82 Generative Engines across 4 Categories (`SCI`, `ART`, `3D/Life`, `PRO`):**
+- **83 Generative Engines across 4 Categories (`SCI`, `ART`, `3D/Life`, `PRO`):**
   - **SCI:** Alpine hydrological erosion (with optional `.gpx` track overlay), classic NW 315° relief cartography (`topo_classic`), A*-routed urban masterplans, Coriolis tectonic world atlases, Keplerian ephemerides with H-R diagrams, 2nm VLSI silicon dies, hadal bathymetry, O'Neill orbital rings, particle collider bubble chambers, Runions morphogenesis, bioluminescent neural & mycelium networks (`biolume`), Chladni acoustic resonance with FFT harmonics (`cymatics`), RK4 N-body choreographies, involute tourbillon horology, P/S-wave seismology, global subsea/LEO fiber networks, and additional scientific/engineering simulations.
   - **ART:** 2D Biot-Savart vortex dynamics, Clifford/De Jong strange attractors, Penrose P3 quasicrystals, Gray-Scott Turing reaction-diffusion, Lloyd Voronoi tessellations, curl-noise flow fields, Reynolds boids, stochastic L-systems, Bauhaus grids, Ukiyo-e woodblock waves, Vasarely Op-Art, Gothic stained-glass roses, Wilson mazes with BFS solver, multi-pendulum harmonographs, MHD coronal loops, alpine FBM ridges, Vogel phyllotaxis, Miura-ori origami, Snell optical caustics, Huygens-Fresnel diffraction, and additional generative art engines.
   - **3D / Artificial Life:** 3D Lorenz attractors, non-orientable Klein bottles, isometric geological cross-sections, diffusion-limited aggregation (DLA), Lenia continuous cellular automata, and additional 3D/life generators.
@@ -25,6 +25,12 @@ Procedural 5K/8K vector and live HTML5 wallpaper studio for Linux. Generates cri
   - Optional `systemd --user` hourly timer to automatically rotate wallpapers through the solar cycle (`SOL` → `MIDSOL` → `MIDLUNA` → `LUNA`).
 - **Bilingual Interface (PL / EN):** Instant live language switcher in the GUI and `--lang pl|en` CLI flag, plus Bash/Zsh tab completions and a `man` page.
 
+## What's new in v17.1
+
+- **Look: Pattern, Hybrid or Simulation.** A new switch at the top of the Simulation drive card (and `--sim-look` on the command line) chooses how the simulation is allowed to move the picture. **Pattern** keeps the engine's design exactly as drawn. **Hybrid** lets only the broad swell of the simulation move the corners, so lines stay straight, shapes stay joined and nearly square, and the whole design gently breathes. **Simulation** lets the flow bend the shapes (marbling, gravity). **Auto** (the default) uses Hybrid for the geometric engines (circuit, Bauhaus, city, Penrose and the rest of the wave-driven group) and Simulation for the others. The choice is saved with presets and PNG recipes and also applies to live wallpapers.
+- **Straight traces in circuit and friends.** Straight runs drawn as many short steps now move as one segment, so long traces and walls no longer turn into zigzags.
+- **The classic L-system trees are back (83 engines).** The new `canopy` engine draws the stochastic Lindenmayer trees from before v16.0: straight branches, blossoms at the tips and three crowns side by side. A light wind load bends slender twigs more than thick trunks. `lsystem` keeps the space-colonisation trees.
+
 ## What's new in v17.0
 
 - **Smoother simulations, straight walls.** The simulation drive was rebuilt. Bent curves are now made of cubic pieces whose handles follow the local stretch and turn of the flow, so ellipses, orbits and flowing lines stay perfectly smooth instead of showing small "broken" joins. In the geometric engines seen through rippling water (Bauhaus, brutalism, city, Penrose, Girih, isometric 3D and the other wave-driven ones), straight edges stay straight: only their corners ride the simulation. Orbits, contours and spirograph lobes that engines drew as many short straight steps are redrawn as true curves in every picture, while real corners stay sharp.
@@ -40,17 +46,6 @@ Procedural 5K/8K vector and live HTML5 wallpaper studio for Linux. Generates cri
 - **Favourites gallery.** **★** on the preview toolbar (`Ctrl+B`) saves the picture with its full recipe. The new **Gallery** page shows your favourites; click one to go back to it.
 - **Live wallpaper that reacts to music.** With **Live wallpaper reacts to music** (or `--live-audio`), the loop speeds up with loudness and bass kicks brighten the picture. It listens only to what the computer plays, never the microphone. Needs `mpvpaper` or `xwinwrap` + `mpv`, and `parec` or `pw-record`.
 - **Flatpak.** A manifest is in `packaging/flatpak/`. See [Flatpak](#flatpak).
-
-## What's new in v16.3
-
-- **Live animated wallpaper.** The new **Live** button on the stage (and `--live` on the command line) renders the current scene as a seamless video loop and plays it behind your desktop icons. See [Live animated wallpaper](#live-animated-wallpaper).
-- **Live preview while you drag.** Simulation drive, stroke width, symmetry, mood and every FX toggle now re-render the picture on the stage as you change them, without the render overlay. The engine's raw design is cached, so only the simulation drive, post-processing and rasterisation run again, and changes made during a render are merged into the next one. (Colour grading was already live.)
-- **Seed explorer / breeding grid.** **Explore 3×3** on the stage (`Ctrl+Shift+E`) renders the current recipe as the parent in the middle of a 3×3 grid, surrounded by four new seeds and four mutations of its look (simulation drive, mood, symmetry, stroke width, hue). Click a child to adopt its seed and settings, then explore again to breed the next generation.
-- **Time-lapse export.** **Time-lapse** / **GIF** in the Simulation drive card (and `--timelapse mp4|gif`) films the simulation drive flowing from 0 to its current strength: every frame runs the engine's fluid, wave or N-body simulation for longer, so the artwork visibly flows into its final shape. Saved in `timelapse/`.
-- **Real multi-monitor spans.** The new **Auto** choice next to 1×/2×/3× (and `--monitors` on the command line) detects your monitor layout (Hyprland, Sway, KDE Plasma, or RandR/xrandr on X11 and XWayland), sizes the canvas to the whole layout and cuts the panorama along the real monitor rectangles, so the picture runs continuously across screens of different sizes, rotations and offsets. **Set wallpaper** then gives every monitor its own slice (KDE per screen, swww/hyprpaper/swaybg per output, feh per screen), or uses GNOME/Cinnamon's native *spanned* mode.
-- **Light/dark wallpaper pair.** **Render pair** (Automate page) and `--pair` render the same recipe with a light and a dark palette (SOL/LUNA, MIDSOL/MIDLUNA, PARCHMENT/NOIR, ...) and let the wallpaper follow the system colour scheme: natively on GNOME (`picture-uri` / `picture-uri-dark`) and KDE Plasma (a wallpaper package with `images` and `images_dark`); elsewhere a small watcher reads the XDG portal colour scheme (or the clock) and swaps the picture. `--pair-stop` stops it.
-- **Three new simulations (79 engines).** `erosion` carves a mountain range with thousands of rain droplets that pick up and drop sediment, then draws the hillshade, contour lines and the river network. `crystal` grows snowflake-like dendrites with a phase-field model of freezing, with growth rings marking the stages. `magnetic` scatters iron filings around bar magnets: each filing lines up with the field and drifts toward the poles, and field lines run from north to south.
-- **Fixed kaleidoscopes.** `kaleido-6/8/12` left an empty wedge near the canvas edge, because the mirrored source slice ran out of artwork before the corners. The source wedge now sits on the canvas's long axis and is scaled just enough to reach every corner, in landscape and portrait.
 
 ## Requirements
 
@@ -74,7 +69,7 @@ vectorwallgen/
     ├── __init__.py           # Package metadata and version constants (v16.4)
     ├── i18n.py               # PL/EN localization dictionaries and translation helpers
     ├── palettes.py           # 24 curated palettes, custom RGB builder, and starter presets
-    ├── catalog.py            # Bilingual catalog metadata for all 82 generative engines
+    ├── catalog.py            # Bilingual catalog metadata for all 83 generative engines
     ├── geometry.py           # Marching squares, Catmull-Rom splines, FBM/Curl noise, GPX & HUD charts
     ├── composer.py           # UTM frame templates, CanvasComposer, and involute gear builders
     ├── postprocess.py        # Symmetries (incl. kaleido-12/spiral-4/radial-echo), moods & optical SVG filters
@@ -84,6 +79,7 @@ vectorwallgen/
     ├── livewall.py           # Live animated desktop wallpaper: seamless video loops + mpvpaper/swww/xwinwrap players
     ├── engines_v163.py       # v16.3 simulations: hydraulic erosion, phase-field crystal growth, iron filings
     ├── engines_v164.py       # v16.4 simulations: ant colony, lightning (dielectric breakdown), differential growth
+    ├── engines_v17.py        # v17 engines: classic L-system canopy
     ├── photopalette.py       # Palette from a photo (k-means in Lab)
     ├── scenes.py             # Scenes from the time of day, season and Open-Meteo weather
     ├── skyview.py            # Animated sky for the Moment page (rain, snow, storm, fog, wind, night, sun)
@@ -196,4 +192,4 @@ no credits, its fully vibe-coded
 ## Contributors
 
 - **[@aluisaxx](https://github.com/aluisaxx)**: author and maintainer
-- **Claude** (Anthropic): co-developer of v15.0 to v17.0 (simulation engines and driver, colour grading, SOL/LUNA GUI rework, v16.1 interface rewrite, v16.2 preview and recipes, v16.3 live wallpaper, monitor spans and light/dark pairs, v16.4 speed-ups, Flatpak, photo palettes, scenes, gallery and music reaction, v17.0 smooth simulation drive and Moment page, bug fixes)
+- **Claude** (Anthropic): co-developer of v15.0 to v17.1 (simulation engines and driver, colour grading, SOL/LUNA GUI rework, v16.1 interface rewrite, v16.2 preview and recipes, v16.3 live wallpaper, monitor spans and light/dark pairs, v16.4 speed-ups, Flatpak, photo palettes, scenes, gallery and music reaction, v17.0 smooth simulation drive and Moment page, v17.1 look switch and canopy, bug fixes)

@@ -35,11 +35,20 @@ from .composer import write_svg
 
 SIM_DRIVE_DEFAULT = 0.6
 
+# How the simulation is allowed to move the artwork (GUI "Look", CLI --sim-look):
+#   pattern     no drive: the engine's clean geometric design, exactly as drawn
+#   hybrid      only the broad swell of the simulation moves the corners: lines stay straight,
+#               shapes stay joined and nearly square, the whole design gently breathes
+#   simulation  the flow bends the shapes (marbling, gravity); wave scenes keep straight edges
+#   auto        hybrid for the geometric (wave) engines, simulation for the others
+SIM_LOOKS = ("auto", "pattern", "hybrid", "simulation")
+SIM_LOOK_DEFAULT = "auto"
+
 # engines that already are simulations: the driver never touches them
 NATIVE_SIM = {
     "physarum", "fluid", "galaxy", "lenia", "caustics", "phyllotaxis", "cymatics", "lsystem",
     "attractor", "field_lines", "reaction", "boids", "dla", "lorenz3d", "mycelium", "gravity", "map", "dunes",
-    "erosion", "crystal", "magnetic", "ants", "lightning", "growth",
+    "erosion", "crystal", "magnetic", "ants", "lightning", "growth", "canopy",
 }
 
 # which simulation carries which engine, and its relative amplitude
@@ -540,6 +549,8 @@ class _Driver:
         seg = self.seg / scale
         out = []
         for start, segs, closed in subs:
+            if self.rigid:
+                segs = _merge_collinear(start, segs)
             segs = _smooth_runs(start, segs, closed)
             p = start
             parts = ["M %.1f,%.1f" % self.move(p, m, inv)]
@@ -645,6 +656,25 @@ def _smooth_runs(start, segs, closed):
         t0 = tangent(k, 1) if s0 else lin
         t1 = tangent(k + 1, -1) if s1 else lin
         out.append(("C", (p[0] + t0[0], p[1] + t0[1]), (q[0] - t1[0], q[1] - t1[1]), q))
+    return out
+
+
+def _merge_collinear(start, segs):
+    """Join straight runs drawn as several L steps into one segment, so a rigid drive keeps the
+    whole run straight (instead of a straight chain whose joints each move their own way)."""
+    out, p = [], start
+    for sg in segs:
+        if sg[0] == "L" and out and out[-1][0] == "L":
+            a = out[-2][-1] if len(out) > 1 else start
+            b, c = out[-1][1], sg[1]
+            ux, uy, vx, vy = b[0] - a[0], b[1] - a[1], c[0] - b[0], c[1] - b[1]
+            lu, lv = math.hypot(ux, uy), math.hypot(vx, vy)
+            if lu > 1e-9 and lv > 1e-9 and abs(ux * vy - uy * vx) / (lu * lv) < 0.01 and ux * vx + uy * vy > 0:
+                out[-1] = ("L", c)
+                p = c
+                continue
+        out.append(sg)
+        p = sg[-1]
     return out
 
 
@@ -841,14 +871,15 @@ def _rebuild(name, attrs, new, drop, selfc):
 
 # ----------------------------------------------------------------------------- entry point
 
-def drive_svg(svg_path: str, engine: str, seed: int, strength: float = 0.6) -> dict:
+def drive_svg(svg_path: str, engine: str, seed: int, strength: float = 0.6, look: str = SIM_LOOK_DEFAULT) -> dict:
     """Transport the artwork in ``svg_path`` through the engine's simulation (in place).
 
     Returns a small report dict: {"mode", "points", "skipped"}.
     """
     mode, gain = sim_mode_for(engine)
     strength = max(0.0, min(1.5, float(strength or 0.0)))
-    if mode is None or strength <= 0.0 or not os.path.exists(svg_path):
+    style = drive_style(mode, look)
+    if style is None or strength <= 0.0 or not os.path.exists(svg_path):
         return {"mode": mode, "points": 0, "skipped": True}
     from .postprocess import _find_group
     with open(svg_path, "r", encoding="utf-8") as fh:
@@ -858,9 +889,9 @@ def drive_svg(svg_path: str, engine: str, seed: int, strength: float = 0.6) -> d
         return {"mode": mode, "points": 0, "skipped": True}
     W, H = svg_size(svg)
     flow = simulate_flowmap(W, H, seed, mode, strength * gain)
-    svg, points = drive_svg_text(svg, flow, span=span, size=(W, H), rigid=rigid_for(mode))
+    svg, points = drive_svg_text(svg, flow, span=span, size=(W, H), style=style)
     write_svg(svg_path, svg)
-    return {"mode": mode, "points": points, "skipped": False}
+    return {"mode": mode, "points": points, "skipped": False, "style": style}
 
 
 def svg_size(svg):
@@ -868,16 +899,68 @@ def svg_size(svg):
     return (float(mw.group(1)), float(mw.group(2))) if mw else (1920.0, 1080.0)
 
 
+def _low_pass(field, passes=3):
+    """Keep only the broad swell of a displacement field (a wide blur, edges stay pinned)."""
+    if not HAS_NUMPY:
+        return field
+    a = np.asarray(field, dtype=np.float64)
+    gh, gw = a.shape
+    r = max(2, min(gw, gh) // 6)
+    for _ in range(passes):
+        for axis in (0, 1):
+            pad = [(0, 0), (0, 0)]
+            pad[axis] = (r, r)
+            b = np.pad(a, pad, mode="edge")
+            cs = np.cumsum(b, axis=axis, dtype=np.float64)
+            cs = np.concatenate([np.zeros_like(cs.take([0], axis=axis)), cs], axis=axis)
+            n = a.shape[axis]
+            hi = cs.take(np.arange(2 * r + 1, 2 * r + 1 + n), axis=axis)
+            lo = cs.take(np.arange(0, n), axis=axis)
+            a = (hi - lo) / (2 * r + 1)
+    # keep the frame still, as the raw simulation does
+    ramp_x = np.minimum(1.0, np.minimum(np.arange(gw), np.arange(gw)[::-1]) / max(1.0, gw * 0.08))
+    ramp_y = np.minimum(1.0, np.minimum(np.arange(gh), np.arange(gh)[::-1]) / max(1.0, gh * 0.08))
+    return (a * ramp_y[:, None] * ramp_x[None, :]).tolist()
+
+
+def _low_pass_pair(dx, dy, keep=0.6):
+    """Low-pass both components, then restore part of the original reach (a broad, visible swell)."""
+    if not HAS_NUMPY:
+        return dx, dy
+    lx, ly = np.asarray(_low_pass(dx)), np.asarray(_low_pass(dy))
+    peak = float(np.hypot(np.asarray(dx, dtype=np.float64), np.asarray(dy, dtype=np.float64)).max())
+    low = float(np.hypot(lx, ly).max())
+    if low > 1e-9 and peak > 0:
+        k = min(12.0, keep * peak / low)
+        lx, ly = lx * k, ly * k
+    return lx.tolist(), ly.tolist()
+
+
 def rigid_for(mode):
     """Geometric scenes seen through water keep straight lines straight; marbling bends them."""
     return mode == "wave"
 
 
-def drive_svg_text(svg, flow, span=None, size=None, rigid=False):
+def drive_style(mode, look=SIM_LOOK_DEFAULT):
+    """How to drive for a simulation ``mode`` and a ``look``: None (leave as drawn), "smooth",
+    "rigid" or "deform"."""
+    look = look if look in SIM_LOOKS else SIM_LOOK_DEFAULT
+    if mode is None or look == "pattern":
+        return None
+    if look == "hybrid":
+        return "smooth"
+    if look == "simulation":
+        return "rigid" if mode == "wave" else "deform"
+    return "smooth" if mode == "wave" else "deform"
+
+
+def drive_svg_text(svg, flow, span=None, size=None, rigid=False, style=None):
     """Move the geometry of ``<g id="sim-stage">`` in ``svg`` by a flow map.
 
     ``flow`` is ``(gw, gh, cell, dx, dy)`` as returned by :func:`simulate_flowmap` (dx/dy may be
-    nested lists or 2D numpy arrays). With ``rigid``, straight segments stay straight.
+    nested lists or 2D numpy arrays). ``style`` is "deform" (bend everything smoothly), "rigid"
+    (straight segments stay straight) or "smooth" (rigid, driven by only the broad, low-frequency
+    part of the flow); without it, ``rigid`` picks between the first two.
     Returns ``(new_svg, points_moved)``.
     """
     if span is None:
@@ -893,6 +976,9 @@ def drive_svg_text(svg, flow, span=None, size=None, rigid=False):
     sc = min(W, H) / 1080.0
     # densify finer on light scenes, coarser on very heavy ones (keeps files and rsvg fast)
     seg = 9.0 * sc * max(1.0, (len(inner) / 2.5e6) ** 0.5)
-    drv = _Driver(gw, gh, cell, dx, dy, seg, rigid=rigid)
+    style = style or ("rigid" if rigid else "deform")
+    if style == "smooth":
+        dx, dy = _low_pass_pair(dx, dy)
+    drv = _Driver(gw, gh, cell, dx, dy, seg, rigid=style in ("rigid", "smooth"))
     new_inner = _drive_stage(inner, drv, W, H)
     return svg[:span[1]] + new_inner + svg[span[2]:], drv.points

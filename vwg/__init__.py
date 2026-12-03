@@ -1,4 +1,4 @@
-"""VectorWallGen v17.0 — Modular Procedural Wallpaper Studio."""
+"""VectorWallGen v17.1 — Modular Procedural Wallpaper Studio."""
 
-APP_VERSION = "17.0"
+APP_VERSION = "17.1"
 APP_ID = "vectorwallgen"

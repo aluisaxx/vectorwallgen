@@ -21,7 +21,7 @@ STRINGS = {
         "btn_load_preset": "\U0001F4C2 Wczytaj",
         "btn_smart_pair": "\u2726 Dobierz par\u0119",
         "btn_randomize": "\U0001F3B2 Losuj",
-        "sec_engine": "SILNIK SYMULACJI / SZTUKI (82)",
+        "sec_engine": "SILNIK SYMULACJI / SZTUKI (83)",
         "sec_palette": "PALETA KOLORYSTYCZNA (24 + W\u0141ASNA)",
         "sec_res_seed": "ROZDZIELCZO\u015a\u0106, MONITORY I ZIARNO",
         "sec_kaleido": "SYMETRIA, ATMOSFERA I SYGNATURA",
@@ -138,7 +138,7 @@ STRINGS = {
         "tip_compare": "Prze\u0142\u0105cza podgl\u0105d podzielony A/B mi\u0119dzy poprzednim a aktualnym renderem.",
         "tip_copy_clip": "Kopiuje wyeksportowany plik PNG bezpo\u015brednio do schowka (wl-copy / xclip).",
         "tip_split": "Dzieli szerok\u0105 panoram\u0119 na 2 lub 3 osobne pliki PNG dla wielu monitor\u00f3w.",
-        "cli_header": f"VectorWallGen // CLI GENERATOR v{APP_VERSION} (82 ENGINES)",
+        "cli_header": f"VectorWallGen // CLI GENERATOR v{APP_VERSION} (83 ENGINES)",
         "cli_prompt_engine": "Podaj nazw\u0119 silnika (np. map, astro, escher, pulsar) [Enter = map]: ",
         "cli_prompt_palette": "Podaj palet\u0119 (np. all, sol, luna, cyberpunk, all-24) [Enter = all]: ",
         "cli_prompt_width": "Szeroko\u015b\u0107 [Enter = 5120]: ",
@@ -163,7 +163,7 @@ STRINGS = {
         "btn_load_preset": "\U0001F4C2 Load",
         "btn_smart_pair": "\u2726 Smart Pair",
         "btn_randomize": "\U0001F3B2 Randomize",
-        "sec_engine": "SIMULATION / ART ENGINE (82)",
+        "sec_engine": "SIMULATION / ART ENGINE (83)",
         "sec_palette": "COLOR PALETTE (24 + CUSTOM)",
         "sec_res_seed": "RESOLUTION, MONITORS & SEED",
         "sec_kaleido": "SYMMETRY, ATMOSPHERE & SIGNATURE",
@@ -283,7 +283,7 @@ STRINGS = {
         "tip_compare": "Toggles A/B split-screen comparison between the previous and current render.",
         "tip_copy_clip": "Copies the exported PNG directly to your clipboard (wl-copy / xclip).",
         "tip_split": "Slices a wide panorama into 2 or 3 seamless monitor PNGs.",
-        "cli_header": f"VectorWallGen // CLI GENERATOR v{APP_VERSION} (82 ENGINES)",
+        "cli_header": f"VectorWallGen // CLI GENERATOR v{APP_VERSION} (83 ENGINES)",
         "cli_prompt_engine": "Engine name (e.g. map, astro, escher, pulsar) [Enter = map]: ",
         "cli_prompt_palette": "Palette (e.g. all, sol, luna, cyberpunk, all-24) [Enter = all]: ",
         "cli_prompt_width": "Width [Enter = 5120]: ",
@@ -689,6 +689,30 @@ STRINGS["en"].update({
     "btn_now_daily": "Turn on hourly scenes",
     "toast_now": "Painting: {what}",
     "toast_now_daily": "The scene now changes your wallpaper every hour",
+})
+
+# ---- v17.1 strings: simulation look
+STRINGS["pl"].update({
+    "look_auto": "Auto",
+    "look_pattern": "Wz\u00f3r",
+    "look_hybrid": "Hybryda",
+    "look_sim": "Symulacja",
+    "look_hint_pattern": "Wygl\u0105d: wz\u00f3r silnika dok\u0142adnie tak, jak zosta\u0142 narysowany.",
+    "look_hint_smooth": "Wygl\u0105d: symulacja delikatnie faluje ca\u0142ym wzorem; linie zostaj\u0105 proste, kszta\u0142ty po\u0142\u0105czone.",
+    "look_hint_rigid": "Wygl\u0105d: fale przesuwaj\u0105 naro\u017cniki, kraw\u0119dzie zostaj\u0105 proste.",
+    "look_hint_deform": "Wygl\u0105d: symulacja wygina kszta\u0142ty (marmurkowanie, grawitacja).",
+    "tip_sim_look": "Auto: hybryda dla geometrii, symulacja dla reszty",
+})
+STRINGS["en"].update({
+    "look_auto": "Auto",
+    "look_pattern": "Pattern",
+    "look_hybrid": "Hybrid",
+    "look_sim": "Simulation",
+    "look_hint_pattern": "Look: the engine's pattern exactly as drawn.",
+    "look_hint_smooth": "Look: the simulation gently swells the whole design; lines stay straight and shapes stay joined.",
+    "look_hint_rigid": "Look: the waves move the corners, edges stay straight.",
+    "look_hint_deform": "Look: the simulation bends the shapes (marbling, gravity).",
+    "tip_sim_look": "Auto: hybrid for geometric engines, simulation for the rest",
 })
 
 CONFIG_DIR = os.path.expanduser("~/.config/vectorwallgen")
