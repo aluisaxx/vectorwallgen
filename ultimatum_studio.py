@@ -22,7 +22,7 @@ def main():
     parser.add_argument("--check", action="store_true", help="Check system dependencies and exit")
     parser.add_argument("--cli", action="store_true", help="Run interactive text-mode CLI")
     parser.add_argument("--auto-wallpaper", action="store_true", help="Generate and set wallpaper without GUI")
-    parser.add_argument("--type", default="map", help="Engine key (79 available, see --list)")
+    parser.add_argument("--type", default="map", help="Engine key (82 available, see --list)")
     parser.add_argument("--list", action="store_true", help="List all engines and exit")
     parser.add_argument("--mode", default="auto", help="Palette name or 'auto'")
     parser.add_argument("--scene", action="store_true",

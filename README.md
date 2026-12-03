@@ -1,10 +1,10 @@
 # VectorWallGen
 
-Procedural 5K/8K vector and live HTML5 wallpaper studio for Linux. Generates crisp, resolution-independent scientific simulations, cartographic maps, mathematical fractals, and animated browser wallpapers across **79 generative engines** and **24 curated color palettes** (plus custom 4-HEX palettes).
+Procedural 5K/8K vector and live HTML5 wallpaper studio for Linux. Generates crisp, resolution-independent scientific simulations, cartographic maps, mathematical fractals, and animated browser wallpapers across **82 generative engines** and **24 curated color palettes** (plus custom 4-HEX palettes).
 
 ## Features
 
-- **79 Generative Engines across 4 Categories (`SCI`, `ART`, `3D/Life`, `PRO`):**
+- **82 Generative Engines across 4 Categories (`SCI`, `ART`, `3D/Life`, `PRO`):**
   - **SCI:** Alpine hydrological erosion (with optional `.gpx` track overlay), classic NW 315° relief cartography (`topo_classic`), A*-routed urban masterplans, Coriolis tectonic world atlases, Keplerian ephemerides with H-R diagrams, 2nm VLSI silicon dies, hadal bathymetry, O'Neill orbital rings, particle collider bubble chambers, Runions morphogenesis, bioluminescent neural & mycelium networks (`biolume`), Chladni acoustic resonance with FFT harmonics (`cymatics`), RK4 N-body choreographies, involute tourbillon horology, P/S-wave seismology, global subsea/LEO fiber networks, and additional scientific/engineering simulations.
   - **ART:** 2D Biot-Savart vortex dynamics, Clifford/De Jong strange attractors, Penrose P3 quasicrystals, Gray-Scott Turing reaction-diffusion, Lloyd Voronoi tessellations, curl-noise flow fields, Reynolds boids, stochastic L-systems, Bauhaus grids, Ukiyo-e woodblock waves, Vasarely Op-Art, Gothic stained-glass roses, Wilson mazes with BFS solver, multi-pendulum harmonographs, MHD coronal loops, alpine FBM ridges, Vogel phyllotaxis, Miura-ori origami, Snell optical caustics, Huygens-Fresnel diffraction, and additional generative art engines.
   - **3D / Artificial Life:** 3D Lorenz attractors, non-orientable Klein bottles, isometric geological cross-sections, diffusion-limited aggregation (DLA), Lenia continuous cellular automata, and additional 3D/life generators.
@@ -89,7 +89,7 @@ vectorwallgen/
     ├── __init__.py           # Package metadata and version constants (v16.3)
     ├── i18n.py               # PL/EN localization dictionaries and translation helpers
     ├── palettes.py           # 24 curated palettes, custom RGB builder, and starter presets
-    ├── catalog.py            # Bilingual catalog metadata for all 79 generative engines
+    ├── catalog.py            # Bilingual catalog metadata for all 82 generative engines
     ├── geometry.py           # Marching squares, Catmull-Rom splines, FBM/Curl noise, GPX & HUD charts
     ├── composer.py           # UTM frame templates, CanvasComposer, and involute gear builders
     ├── postprocess.py        # Symmetries (incl. kaleido-12/spiral-4/radial-echo), moods & optical SVG filters

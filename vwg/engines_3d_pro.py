@@ -20,6 +20,7 @@ from .engines_next import (
 )
 from .engines_sim import gen_lenia, gen_caustics, gen_phyllotaxis, gen_lsystem, render_mode_cymatics
 from .engines_v163 import gen_erosion, gen_crystal, gen_magnetic
+from .engines_v164 import gen_ants, gen_lightning, gen_growth
 from .engines_art import (
     gen_vortex, gen_penrose, gen_reaction, gen_voronoi,
     gen_flowfield, gen_boids, gen_bauhaus, gen_ukiyoe,
@@ -589,5 +590,6 @@ def get_all_renderers(gpx_path: str = "") -> dict:
         "field_lines": gen_field_lines, "ripple": gen_ripple, "retrowave": gen_retrowave,
         # v16.3 engines
         "erosion": gen_erosion, "crystal": gen_crystal, "magnetic": gen_magnetic,
+        "ants": gen_ants, "lightning": gen_lightning, "growth": gen_growth,
     }
 

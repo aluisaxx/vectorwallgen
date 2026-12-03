@@ -317,6 +317,19 @@ ENGINES_CATALOG = [
      {"pl": "Opi\u0142ki w polu magnetycznym", "en": "Iron filings in a magnetic field"},
      {"pl": "Magnesy sztabkowe; magnetoforeza uk\u0142ada opi\u0142ki w \u0142a\u0144cuchy wzd\u0142u\u017c linii pola",
       "en": "Bar magnets; magnetophoresis chains the filings along the lines of force"}),
+    # ---- v16.4 engines
+    ("ants", "3D ",
+     {"pl": "Kolonia mr\u00f3wek", "en": "Ant colony"},
+     {"pl": "Mr\u00f3wki szukaj\u0105 pokarmu; feromony tworz\u0105 sie\u0107 szlak\u00f3w mi\u0119dzy gniazdem a \u017ar\u00f3d\u0142ami",
+      "en": "Foraging ants lay pheromones that self-organise into trails between the nest and food"}),
+    ("lightning", "SCI",
+     {"pl": "Wy\u0142adowanie atmosferyczne", "en": "Lightning strike"},
+     {"pl": "Model przebicia dielektryka: rozga\u0142\u0119ziony kana\u0142 ro\u015bnie od chmury do ziemi",
+      "en": "Dielectric breakdown model: a branching channel grows from the cloud to the ground"}),
+    ("growth", "ART",
+     {"pl": "Wzrost r\u00f3\u017cnicowy (koral)", "en": "Differential growth (coral)"},
+     {"pl": "Zamkni\u0119ta krzywa ro\u015bnie i fałduje si\u0119 jak koral m\u00f3zgowy",
+      "en": "A closed curve grows and folds like brain coral"}),
 ]
 
 
