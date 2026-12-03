@@ -115,3 +115,8 @@ CLI renders accept `--html-speed`, `--no-solar` and `--no-clock`.
 ## Credits
 
 Built in collaboration with Claude. tbh ai made it completely
+
+## Contributors
+
+- **[@sajdak00](https://github.com/sajdak00)**: author and maintainer
+- **Claude** (Anthropic): co-developer of v15.0 (new simulation engines, colour grading, GUI rework, bug fixes)
