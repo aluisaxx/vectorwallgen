@@ -9,6 +9,7 @@ from .engines_3d_pro import get_all_renderers
 from .catalog import series_prefix
 from .composer import xml_text
 from .postprocess import postprocess_svg_file, export_animated_html
+from .simdrive import drive_svg, SIM_DRIVE_DEFAULT
 from .system_io import (
     ensure_output_subdirs, resolve_output_suffix, split_panorama_png,
     set_linux_wallpaper
@@ -98,6 +99,8 @@ def run_cli_mode(args):
         html_path = os.path.join(dirs["html"], f"{base_name}.html")
 
         renderers[mode_type](width, height, seed, pal_copy, svg_path)
+        sd = getattr(args, "sim_drive", None)
+        drive_svg(svg_path, mode_type, seed, SIM_DRIVE_DEFAULT if sd is None else sd)
         postprocess_svg_file(svg_path, palette=pal_copy, **fx)
 
         if export_html:

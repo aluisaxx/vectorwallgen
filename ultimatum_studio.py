@@ -37,6 +37,8 @@ def main():
     fx.add_argument("--contrast", type=float, default=0.0, help="Contrast -0.6..0.8")
     fx.add_argument("--saturation", type=float, default=0.0, help="Saturation -1..1")
     fx.add_argument("--hue", type=float, default=0.0, help="Hue shift in degrees")
+    fx.add_argument("--sim-drive", dest="sim_drive", type=float, default=None,
+                    help="Simulation drive 0-1.5: how far fluid/wave/gravity sims carry pattern engines (default 0.6)")
     fx.add_argument("--temperature", type=float, default=0.0, help="White balance -1 (cool) .. 1 (warm)")
     fx.add_argument("--duotone", action="store_true", help="Palette tritone grade")
     fx.add_argument("--paper", action="store_true", help="Embossed paper texture overlay")

@@ -3,7 +3,7 @@ set -euo pipefail
 
 APP_ID="vectorwallgen"
 APP_NAME="VectorWallGen"
-APP_VERSION="15.0"
+APP_VERSION="16.0"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 INSTALL_DIR="$HOME/.local/share/$APP_ID"

@@ -1,0 +1,705 @@
+"""Simulation driver: every engine's geometry is carried by a physical simulation.
+
+Engines that are simulations in their own right (Physarum, stable fluids, Lenia, ...) are left
+alone. Every other engine produces its design as the *initial condition*; the driver then runs a
+physical simulation over the canvas and transports the artwork's geometry through it:
+
+* ``fluid``  - Stam stable fluids with vorticity confinement. Every point of every path is
+               advected along the flow for a fixed time (Lagrangian transport), which marbles
+               lines the way ink is carried on water (suminagashi / ebru).
+* ``wave``   - 2D wave equation excited by droplets; geometry is displaced along the refracted
+               ray direction of the rippled surface, like a pattern seen through moving water.
+* ``nbody``  - softened N-body gravity integrated with leapfrog; a lattice of test particles
+               falls through the moving potential and the artwork is carried with the tidal flow.
+
+The simulation produces a flow map ``D(x, y)`` sampled on a grid; geometry inside
+``<g id="sim-stage">`` is densified (lines, arcs, curves, rings) and every vertex is moved by
+``D``. HUD and frame stay untouched; text labels ride along without being distorted.
+"""
+
+import math
+import os
+import random
+import re
+
+try:
+    import numpy as np
+    HAS_NUMPY = True
+except Exception:  # pragma: no cover
+    np = None
+    HAS_NUMPY = False
+
+from .composer import write_svg
+
+SIM_DRIVE_DEFAULT = 0.6
+
+# engines that already are simulations: the driver never touches them
+NATIVE_SIM = {
+    "physarum", "fluid", "galaxy", "lenia", "caustics", "phyllotaxis", "cymatics", "lsystem",
+    "attractor", "field_lines", "reaction", "boids", "dla", "lorenz3d", "mycelium", "gravity", "map", "dunes",
+}
+
+# which simulation carries which engine, and its relative amplitude
+_MODE = {
+    # marbled by fluid transport
+    "opart": ("fluid", 1.0), "moire": ("fluid", 1.0), "spirograph": ("fluid", 0.9),
+    "spiro_guilloche": ("fluid", 0.9), "lissajous": ("fluid", 0.9), "engraving": ("fluid", 0.8),
+    "hilbert": ("fluid", 0.8), "maze": ("fluid", 0.7), "truchet": ("fluid", 0.8),
+    "celtic_knot": ("fluid", 0.7), "plasma": ("fluid", 1.0), "ridge": ("fluid", 0.6),
+    "flowfield": ("fluid", 0.8), "vortex": ("fluid", 0.9), "ukiyoe": ("fluid", 0.6),
+    "circle_pack": ("fluid", 0.7), "voronoi": ("fluid", 0.7), "stained": ("fluid", 0.6),
+    "julia": ("fluid", 0.7), "escher": ("fluid", 0.6), "hyperbolic": ("fluid", 0.7),
+    "pulsar": ("fluid", 0.5), "aurora": ("fluid", 0.5), "abyss": ("fluid", 0.6),
+    "biolume": ("fluid", 0.7), "world": ("fluid", 0.4), "metatron": ("fluid", 0.6),
+    "smith_chart": ("fluid", 0.6),
+    # seen through a rippling water surface
+    "bauhaus": ("wave", 1.0), "brutalism": ("wave", 0.9), "iso3d": ("wave", 0.8),
+    "icosahedron": ("wave", 0.8), "penrose": ("wave", 0.9), "girih": ("wave", 0.9),
+    "origami": ("wave", 0.9), "cyber_circuit": ("wave", 0.8), "circuit": ("wave", 0.6),
+    "city": ("wave", 0.5), "chrono": ("wave", 0.6), "turbine": ("wave", 0.6),
+    "astrolabe_pro": ("wave", 0.6), "torus_knot": ("wave", 0.9), "mobius": ("wave", 0.9),
+    "klein3d": ("wave", 0.9), "seismo": ("wave", 0.7), "cybernet": ("wave", 0.5),
+    "topo_classic": ("wave", 0.8), "diffraction": ("wave", 0.8), "ripple": ("wave", 1.0),
+    "retrowave": ("wave", 0.6),
+    # carried by gravity
+    "astro": ("nbody", 0.7), "orbital": ("nbody", 0.6), "kepler_orrery": ("nbody", 0.6),
+    "lensing": ("nbody", 1.0), "quantum": ("nbody", 0.8), "feynman": ("nbody", 0.8),
+    "magnetosphere": ("nbody", 0.7), "sonar": ("nbody", 0.6),
+}
+
+# maximum displacement (fraction of the short canvas side) at strength 1.0
+_AMP = {"fluid": 0.060, "wave": 0.024, "nbody": 0.045}
+
+_SKIP_BLOCKS = {"defs", "clipPath", "mask", "pattern", "linearGradient", "radialGradient",
+                "filter", "marker", "symbol", "style", "script", "title", "desc", "metadata"}
+
+
+def sim_mode_for(engine: str):
+    """Return (mode, gain) for an engine, or (None, 0) if it is a native simulation."""
+    if engine in NATIVE_SIM:
+        return None, 0.0
+    return _MODE.get(engine, ("fluid", 0.6))
+
+
+# ----------------------------------------------------------------------------- simulations
+
+def _bilinear(field, xs, ys):
+    gh, gw = field.shape
+    xs = np.clip(xs, 0, gw - 1.001)
+    ys = np.clip(ys, 0, gh - 1.001)
+    x0 = xs.astype(np.int32)
+    y0 = ys.astype(np.int32)
+    fx, fy = xs - x0, ys - y0
+    return ((field[y0, x0] * (1 - fx) + field[y0, x0 + 1] * fx) * (1 - fy)
+            + (field[y0 + 1, x0] * (1 - fx) + field[y0 + 1, x0 + 1] * fx) * fy)
+
+
+def _flowmap_fluid(gw, gh, rng, travel):
+    """Advect a lattice through a stable-fluids velocity field; return displacement in cells."""
+    from .engines_next import _fluid_field
+    u, v = _fluid_field(gw, gh, rng.randint(0, 1 << 30), rng)
+    spd = np.sqrt(u * u + v * v)
+    vref = float(np.percentile(spd, 95)) + 1e-9
+    steps = 48
+    dt = travel / (vref * steps)
+    yy, xx = np.mgrid[0:gh, 0:gw].astype(np.float64)
+    px, py = xx.copy(), yy.copy()
+    for _ in range(steps):  # midpoint (RK2) Lagrangian transport
+        k1u, k1v = _bilinear(u, px, py), _bilinear(v, px, py)
+        mx, my = px + 0.5 * dt * k1u, py + 0.5 * dt * k1v
+        px = px + dt * _bilinear(u, mx, my)
+        py = py + dt * _bilinear(v, mx, my)
+    return px - xx, py - yy
+
+
+def _flowmap_wave(gw, gh, rng, travel):
+    """Wave equation from droplets -> refraction offsets of the rippled surface."""
+    h = np.zeros((gh, gw))
+    hp = np.zeros((gh, gw))
+    yy, xx = np.mgrid[0:gh, 0:gw].astype(np.float64)
+    drops = [(rng.uniform(0, gw), rng.uniform(0, gh), rng.uniform(0.6, 1.0) * rng.choice((-1, 1)),
+              rng.uniform(2.0, 4.5), rng.randint(0, 60)) for _ in range(rng.randint(3, 7))]
+    c2 = 0.24
+    for step in range(110):
+        for dx, dy, amp, rad, t0 in drops:
+            if step == t0:
+                h += amp * np.exp(-((xx - dx) ** 2 + (yy - dy) ** 2) / (2 * rad * rad))
+        lap = np.roll(h, 1, 0) + np.roll(h, -1, 0) + np.roll(h, 1, 1) + np.roll(h, -1, 1) - 4 * h
+        hn = (2 * h - hp + c2 * lap) * 0.997
+        hp, h = h, hn
+    gx = (np.roll(h, -1, 1) - np.roll(h, 1, 1)) * 0.5
+    gy = (np.roll(h, -1, 0) - np.roll(h, 1, 0)) * 0.5
+    m = float(np.percentile(np.hypot(gx, gy), 98)) + 1e-9
+    return -gx / m * travel, -gy / m * travel
+
+
+def _flowmap_nbody(gw, gh, rng, travel):
+    """Leapfrog N-body: test particles fall through the potential of orbiting masses."""
+    n = rng.randint(2, 4)
+    cx, cy = gw * 0.5, gh * 0.5
+    bodies = []
+    for i in range(n):
+        a = rng.uniform(0, 2 * math.pi)
+        r = rng.uniform(0.12, 0.32) * gw
+        bodies.append([cx + r * math.cos(a), cy + r * math.sin(a) * 0.6,
+                       -math.sin(a) * 0.35, math.cos(a) * 0.35, rng.uniform(0.5, 1.5)])
+    yy, xx = np.mgrid[0:gh, 0:gw].astype(np.float64)
+    px, py = xx.copy(), yy.copy()
+    vx, vy = np.zeros_like(px), np.zeros_like(py)
+    soft2 = (0.06 * gw) ** 2
+    G = 6.0
+    dt = 0.5
+    for _ in range(60):
+        ax, ay = np.zeros_like(px), np.zeros_like(py)
+        for bx, by, _, _, m in bodies:
+            dx, dy = bx - px, by - py
+            inv = m / (dx * dx + dy * dy + soft2) ** 1.5
+            ax += G * dx * inv
+            ay += G * dy * inv
+        vx += ax * dt
+        vy += ay * dt
+        px += vx * dt
+        py += vy * dt
+        # the masses orbit their common centre (simple leapfrog with mutual attraction)
+        for b in bodies:
+            fx = fy = 0.0
+            for o in bodies:
+                if o is b:
+                    continue
+                dx, dy = o[0] - b[0], o[1] - b[1]
+                inv = o[4] / (dx * dx + dy * dy + soft2) ** 1.5
+                fx += G * dx * inv
+                fy += G * dy * inv
+            fx += (cx - b[0]) * 0.002
+            fy += (cy - b[1]) * 0.002
+            b[2] += fx * dt
+            b[3] += fy * dt
+        for b in bodies:
+            b[0] += b[2] * dt
+            b[1] += b[3] * dt
+    dx, dy = px - xx, py - yy
+    mag = np.hypot(dx, dy)
+    # saturate gently: near the masses the flow wraps, far away it only bends
+    ref = float(np.percentile(mag, 90)) + 1e-9
+    scale = travel / ref
+    sat = np.tanh(mag * scale / (travel * 1.6)) * travel * 1.6 / (mag * scale + 1e-9)
+    return dx * scale * sat, dy * scale * sat
+
+
+def _flowmap_fallback(gw, gh, rng, travel):
+    """Pure-Python curl-of-noise transport when numpy is unavailable."""
+    from .geometry import fbm_2d
+    seed = rng.randint(0, 99999)
+    e = 0.05
+    out_x = [[0.0] * gw for _ in range(gh)]
+    out_y = [[0.0] * gw for _ in range(gh)]
+    for j in range(gh):
+        for i in range(gw):
+            x, y = i / gw * 3.0, j / gw * 3.0
+            ax = (fbm_2d(x, y + e, seed, 3) - fbm_2d(x, y - e, seed, 3)) / (2 * e)
+            ay = -(fbm_2d(x + e, y, seed, 3) - fbm_2d(x - e, y, seed, 3)) / (2 * e)
+            out_x[j][i], out_y[j][i] = ax * travel * 0.5, ay * travel * 0.5
+    return out_x, out_y
+
+
+def simulate_flowmap(W, H, seed, mode, strength):
+    """Run the simulation; return (gw, gh, cell, Dx, Dy) with D in pixels as nested lists."""
+    rng = random.Random(seed * 7919 + 17)
+    gw = 160 if HAS_NUMPY else 48
+    gh = max(8, int(round(gw * H / W)))
+    cell = W / (gw - 1)
+    travel_px = _AMP.get(mode, 0.05) * min(W, H) * strength
+    travel = travel_px / cell
+    if HAS_NUMPY:
+        fn = {"fluid": _flowmap_fluid, "wave": _flowmap_wave, "nbody": _flowmap_nbody}[mode]
+        dx, dy = fn(gw, gh, rng, travel)
+        # pin the canvas edge: the flow fades out over a margin so full-bleed art never tears open
+        yy, xx = np.mgrid[0:gh, 0:gw].astype(np.float64)
+        edge = np.minimum(np.minimum(xx, gw - 1 - xx), np.minimum(yy, gh - 1 - yy)) / (0.07 * gw)
+        wgt = np.clip(edge, 0, 1)
+        wgt = wgt * wgt * (3 - 2 * wgt)
+        return gw, gh, cell, (dx * wgt * cell).tolist(), (dy * wgt * cell).tolist()
+    dx, dy = _flowmap_fallback(gw, gh, rng, travel)
+    marg = 0.07 * gw
+
+    def wf(i, j):
+        e = max(0.0, min(1.0, min(i, gw - 1 - i, j, gh - 1 - j) / marg))
+        return e * e * (3 - 2 * e)
+    return (gw, gh, cell, [[v * cell * wf(i, j) for i, v in enumerate(r)] for j, r in enumerate(dx)],
+            [[v * cell * wf(i, j) for i, v in enumerate(r)] for j, r in enumerate(dy)])
+
+
+# ----------------------------------------------------------------------------- geometry
+
+_NUM = re.compile(r"[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?")
+_CMD = re.compile(r"[MmLlHhVvCcSsQqTtAaZz]|[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?")
+_ATTR = re.compile(r'([\w:.-]+)\s*=\s*"([^"]*)"')
+_TAG = re.compile(r"<(/?)([A-Za-z][\w:.-]*)((?:[^>\"']|\"[^\"]*\"|'[^']*')*?)(/?)>")
+
+
+def _arc_to_cubics(x1, y1, rx, ry, phi, fa, fs, x2, y2):
+    """SVG elliptical arc (endpoint form) -> list of cubic segments (c1, c2, end)."""
+    if (x1 == x2 and y1 == y2):
+        return []
+    if rx == 0 or ry == 0:
+        return [((x1, y1), (x2, y2), (x2, y2))]
+    rx, ry = abs(rx), abs(ry)
+    cp, sp = math.cos(math.radians(phi)), math.sin(math.radians(phi))
+    dx2, dy2 = (x1 - x2) / 2, (y1 - y2) / 2
+    x1p, y1p = cp * dx2 + sp * dy2, -sp * dx2 + cp * dy2
+    lam = (x1p / rx) ** 2 + (y1p / ry) ** 2
+    if lam > 1:
+        s = math.sqrt(lam)
+        rx, ry = rx * s, ry * s
+    num = rx * rx * ry * ry - rx * rx * y1p * y1p - ry * ry * x1p * x1p
+    den = rx * rx * y1p * y1p + ry * ry * x1p * x1p
+    co = math.sqrt(max(0.0, num / den)) if den else 0.0
+    if fa == fs:
+        co = -co
+    cxp, cyp = co * rx * y1p / ry, -co * ry * x1p / rx
+    cx = cp * cxp - sp * cyp + (x1 + x2) / 2
+    cy = sp * cxp + cp * cyp + (y1 + y2) / 2
+
+    def ang(ux, uy, vx, vy):
+        a = math.atan2(ux * vy - uy * vx, ux * vx + uy * vy)
+        return a
+
+    t1 = ang(1, 0, (x1p - cxp) / rx, (y1p - cyp) / ry)
+    dt = ang((x1p - cxp) / rx, (y1p - cyp) / ry, (-x1p - cxp) / rx, (-y1p - cyp) / ry)
+    if not fs and dt > 0:
+        dt -= 2 * math.pi
+    elif fs and dt < 0:
+        dt += 2 * math.pi
+    nseg = max(1, int(math.ceil(abs(dt) / (math.pi / 2) - 1e-9)))
+    d = dt / nseg
+    k = 4.0 / 3.0 * math.tan(d / 4)
+    out = []
+
+    def pt(t):
+        ct, st = math.cos(t), math.sin(t)
+        return (cx + rx * ct * cp - ry * st * sp, cy + rx * ct * sp + ry * st * cp)
+
+    def der(t):
+        ct, st = math.cos(t), math.sin(t)
+        return (-rx * st * cp - ry * ct * sp, -rx * st * sp + ry * ct * cp)
+
+    t = t1
+    for _ in range(nseg):
+        p0, p3 = pt(t), pt(t + d)
+        d0, d3 = der(t), der(t + d)
+        out.append(((p0[0] + k * d0[0], p0[1] + k * d0[1]), (p3[0] - k * d3[0], p3[1] - k * d3[1]), p3))
+        t += d
+    out[-1] = (out[-1][0], out[-1][1], (x2, y2))
+    return out
+
+
+def parse_path(d):
+    """Parse SVG path data into absolute subpaths: list of (start, [segments], closed).
+
+    A segment is ('L', (x, y)) or ('C', c1, c2, (x, y)).
+    """
+    toks = _CMD.findall(d)
+    subs = []
+    cur = None
+    x = y = 0.0
+    sx = sy = 0.0
+    lastc = None   # last cubic control point (for S)
+    lastq = None   # last quadratic control point (for T)
+    i, n = 0, len(toks)
+    cmd = None
+
+    def num():
+        nonlocal i
+        v = float(toks[i])
+        i += 1
+        return v
+
+    while i < n:
+        t = toks[i]
+        if t[0].isalpha():
+            cmd = t
+            i += 1
+            if cmd in "Zz":
+                if cur is not None:
+                    cur[2] = True
+                    x, y = sx, sy
+                    cur = None
+                lastc = lastq = None
+                continue
+        elif cmd is None:
+            i += 1
+            continue
+        try:
+            rel = cmd.islower()
+            c = cmd.upper()
+            ox, oy = (x, y) if rel else (0.0, 0.0)
+            if c == "M":
+                x, y = num() + ox, num() + oy
+                sx, sy = x, y
+                cur = [(x, y), [], False]
+                subs.append(cur)
+                cmd = "l" if rel else "L"
+                lastc = lastq = None
+                continue
+            if cur is None:
+                cur = [(x, y), [], False]
+                subs.append(cur)
+                sx, sy = x, y
+            if c == "L":
+                x, y = num() + ox, num() + oy
+                cur[1].append(("L", (x, y)))
+                lastc = lastq = None
+            elif c == "H":
+                x = num() + ox
+                cur[1].append(("L", (x, y)))
+                lastc = lastq = None
+            elif c == "V":
+                y = num() + oy
+                cur[1].append(("L", (x, y)))
+                lastc = lastq = None
+            elif c == "C":
+                c1 = (num() + ox, num() + oy)
+                c2 = (num() + ox, num() + oy)
+                x, y = num() + ox, num() + oy
+                cur[1].append(("C", c1, c2, (x, y)))
+                lastc, lastq = c2, None
+            elif c == "S":
+                c1 = (2 * x - lastc[0], 2 * y - lastc[1]) if lastc else (x, y)
+                c2 = (num() + ox, num() + oy)
+                x, y = num() + ox, num() + oy
+                cur[1].append(("C", c1, c2, (x, y)))
+                lastc, lastq = c2, None
+            elif c in "QT":
+                if c == "Q":
+                    q = (num() + ox, num() + oy)
+                else:
+                    q = (2 * x - lastq[0], 2 * y - lastq[1]) if lastq else (x, y)
+                ex, ey = num() + ox, num() + oy
+                c1 = (x + 2 / 3 * (q[0] - x), y + 2 / 3 * (q[1] - y))
+                c2 = (ex + 2 / 3 * (q[0] - ex), ey + 2 / 3 * (q[1] - ey))
+                cur[1].append(("C", c1, c2, (ex, ey)))
+                x, y = ex, ey
+                lastq, lastc = q, None
+            elif c == "A":
+                rx, ry, phi = num(), num(), num()
+                fa, fs = int(num()), int(num())
+                ex, ey = num() + ox, num() + oy
+                for c1, c2, e in _arc_to_cubics(x, y, rx, ry, phi, fa, fs, ex, ey):
+                    cur[1].append(("C", c1, c2, e))
+                x, y = ex, ey
+                lastc = lastq = None
+            else:
+                i += 1
+        except (IndexError, ValueError):
+            break
+    return subs
+
+
+def _ellipse_subpath(cx, cy, rx, ry):
+    k = 0.5522847498
+    return [(cx + rx, cy), [
+        ("C", (cx + rx, cy + k * ry), (cx + k * rx, cy + ry), (cx, cy + ry)),
+        ("C", (cx - k * rx, cy + ry), (cx - rx, cy + k * ry), (cx - rx, cy)),
+        ("C", (cx - rx, cy - k * ry), (cx - k * rx, cy - ry), (cx, cy - ry)),
+        ("C", (cx + k * rx, cy - ry), (cx + rx, cy - k * ry), (cx + rx, cy)),
+    ], True]
+
+
+def _parse_transform(s):
+    """SVG transform list -> affine (a, b, c, d, e, f)."""
+    m = (1.0, 0.0, 0.0, 1.0, 0.0, 0.0)
+    for name, args in re.findall(r"(\w+)\s*\(([^)]*)\)", s or ""):
+        v = [float(t) for t in _NUM.findall(args)]
+        if name == "translate":
+            t = (1, 0, 0, 1, v[0] if v else 0, v[1] if len(v) > 1 else 0)
+        elif name == "scale":
+            sx = v[0] if v else 1
+            t = (sx, 0, 0, v[1] if len(v) > 1 else sx, 0, 0)
+        elif name == "rotate":
+            a = math.radians(v[0] if v else 0)
+            ca, sa = math.cos(a), math.sin(a)
+            if len(v) >= 3:
+                cx, cy = v[1], v[2]
+                t = (ca, sa, -sa, ca, cx - ca * cx + sa * cy, cy - sa * cx - ca * cy)
+            else:
+                t = (ca, sa, -sa, ca, 0, 0)
+        elif name == "matrix" and len(v) == 6:
+            t = tuple(v)
+        elif name == "skewX" and v:
+            t = (1, 0, math.tan(math.radians(v[0])), 1, 0, 0)
+        elif name == "skewY" and v:
+            t = (1, math.tan(math.radians(v[0])), 0, 1, 0, 0)
+        else:
+            continue
+        m = _mul(m, t)
+    return m
+
+
+def _mul(m, t):
+    a, b, c, d, e, f = m
+    A, B, C, D, E, F = t
+    return (a * A + c * B, b * A + d * B, a * C + c * D, b * C + d * D, a * E + c * F + e, b * E + d * F + f)
+
+
+class _Driver:
+    def __init__(self, gw, gh, cell, dx, dy, seg_px):
+        self.gw, self.gh, self.cell = gw, gh, cell
+        self.dx, self.dy = dx, dy
+        self.seg = seg_px
+        self.points = 0
+
+    def disp(self, x, y):
+        fx = x / self.cell
+        fy = y / self.cell
+        if fx < 0:
+            fx = 0.0
+        elif fx > self.gw - 1.001:
+            fx = self.gw - 1.001
+        if fy < 0:
+            fy = 0.0
+        elif fy > self.gh - 1.001:
+            fy = self.gh - 1.001
+        i, j = int(fx), int(fy)
+        tx, ty = fx - i, fy - j
+        r0x, r1x = self.dx[j], self.dx[j + 1]
+        r0y, r1y = self.dy[j], self.dy[j + 1]
+        ax = (r0x[i] * (1 - tx) + r0x[i + 1] * tx) * (1 - ty) + (r1x[i] * (1 - tx) + r1x[i + 1] * tx) * ty
+        ay = (r0y[i] * (1 - tx) + r0y[i + 1] * tx) * (1 - ty) + (r1y[i] * (1 - tx) + r1y[i + 1] * tx) * ty
+        return ax, ay
+
+    def move(self, p, m, inv):
+        """Displace a local point p under world matrix m (inv = inverse linear part)."""
+        a, b, c, d, e, f = m
+        wx, wy = a * p[0] + c * p[1] + e, b * p[0] + d * p[1] + f
+        ux, uy = self.disp(wx, wy)
+        self.points += 1
+        return (p[0] + inv[0] * ux + inv[2] * uy, p[1] + inv[1] * ux + inv[3] * uy)
+
+    def drive_subpaths(self, subs, m):
+        a, b, c, d = m[:4]
+        det = a * d - b * c
+        if abs(det) < 1e-12:
+            return None
+        inv = (d / det, -b / det, -c / det, a / det)
+        scale = math.sqrt(abs(det)) or 1.0
+        seg = self.seg / scale
+        out = []
+        for start, segs, closed in subs:
+            p = start
+            parts = ["M %.1f,%.1f" % self.move(p, m, inv)]
+            for s in segs:
+                if s[0] == "L":
+                    q = s[1]
+                    ln = math.hypot(q[0] - p[0], q[1] - p[1])
+                    k = min(48, max(1, int(ln / seg)))
+                    for t in range(1, k + 1):
+                        u = t / k
+                        parts.append("L %.1f,%.1f" % self.move((p[0] + (q[0] - p[0]) * u, p[1] + (q[1] - p[1]) * u), m, inv))
+                    p = q
+                else:
+                    _, c1, c2, q = s
+                    ln = (math.hypot(c1[0] - p[0], c1[1] - p[1]) + math.hypot(c2[0] - c1[0], c2[1] - c1[1])
+                          + math.hypot(q[0] - c2[0], q[1] - c2[1]))
+                    k = min(24, max(1, int(ln / (seg * 2.5))))
+                    p0 = p
+                    for t in range(k):
+                        # de Casteljau split of [t/k, (t+1)/k]
+                        u0, u1 = t / k, (t + 1) / k
+                        sp = _sub_cubic(p0, c1, c2, q, u0, u1)
+                        mp = [self.move(v, m, inv) for v in sp[1:]]
+                        parts.append("C %.1f,%.1f %.1f,%.1f %.1f,%.1f" % (mp[0] + mp[1] + mp[2]))
+                    p = q
+            if closed:
+                parts.append("Z")
+            out.append(" ".join(parts))
+        return " ".join(out)
+
+
+def _bez(p0, p1, p2, p3, t):
+    mt = 1 - t
+    return (mt * mt * mt * p0[0] + 3 * mt * mt * t * p1[0] + 3 * mt * t * t * p2[0] + t * t * t * p3[0],
+            mt * mt * mt * p0[1] + 3 * mt * mt * t * p1[1] + 3 * mt * t * t * p2[1] + t * t * t * p3[1])
+
+
+def _bezd(p0, p1, p2, p3, t):
+    mt = 1 - t
+    return (3 * mt * mt * (p1[0] - p0[0]) + 6 * mt * t * (p2[0] - p1[0]) + 3 * t * t * (p3[0] - p2[0]),
+            3 * mt * mt * (p1[1] - p0[1]) + 6 * mt * t * (p2[1] - p1[1]) + 3 * t * t * (p3[1] - p2[1]))
+
+
+def _sub_cubic(p0, p1, p2, p3, u0, u1):
+    a, b = _bez(p0, p1, p2, p3, u0), _bez(p0, p1, p2, p3, u1)
+    da, db = _bezd(p0, p1, p2, p3, u0), _bezd(p0, p1, p2, p3, u1)
+    h = (u1 - u0) / 3.0
+    return (a, (a[0] + da[0] * h, a[1] + da[1] * h), (b[0] - db[0] * h, b[1] - db[1] * h), b)
+
+
+def _fnum(v, default=0.0):
+    try:
+        return float(_NUM.match(v.strip()).group(0))
+    except Exception:
+        return default
+
+
+def _drive_stage(inner, drv, stage_w, stage_h):
+    out = []
+    pos = 0
+    mstack = [(1.0, 0.0, 0.0, 1.0, 0.0, 0.0)]
+    tagstack = []          # (name, renamed_to or None, pushed_matrix, skip)
+    skip_depth = 0
+    for mt in _TAG.finditer(inner):
+        out.append(inner[pos:mt.start()])
+        pos = mt.end()
+        closing, name, attrs, selfc = mt.group(1), mt.group(2), mt.group(3), mt.group(4)
+        whole = mt.group(0)
+        if closing:
+            if tagstack:
+                nm, renamed, pushed, sk = tagstack.pop()
+                if pushed:
+                    mstack.pop()
+                if sk:
+                    skip_depth -= 1
+                if renamed:
+                    whole = f"</{renamed}>"
+            out.append(whole)
+            continue
+        if name.startswith("!") or name.startswith("?"):
+            out.append(whole)
+            continue
+        a = dict(_ATTR.findall(attrs))
+        local = _parse_transform(a["transform"]) if "transform" in a else None
+        m = _mul(mstack[-1], local) if local else mstack[-1]
+        skip_here = name in _SKIP_BLOCKS or a.get("data-sim") == "static"
+        renamed = None
+        if skip_depth == 0 and not skip_here:
+            new = _drive_element(name, attrs, a, m, drv, stage_w, stage_h, bool(selfc))
+            if new is not None:
+                whole, renamed = new
+                if selfc:
+                    renamed = None
+        out.append(whole)
+        if not selfc:
+            tagstack.append((name, renamed, True, skip_here))
+            mstack.append(m)
+            if skip_here:
+                skip_depth += 1
+    out.append(inner[pos:])
+    return "".join(out)
+
+
+def _drive_element(name, attrs, a, m, drv, stage_w, stage_h, selfc):
+    """Return (new_tag_text, renamed_closing_tag) or None to keep the element unchanged."""
+    if name == "path" and "d" in a:
+        subs = parse_path(a["d"])
+        if not subs:
+            return None
+        d = drv.drive_subpaths(subs, m)
+        if d is None:
+            return None
+        return _rebuild("path", attrs, {"d": d}, (), selfc), None
+    if name == "line":
+        p0 = (_fnum(a.get("x1", "0")), _fnum(a.get("y1", "0")))
+        p1 = (_fnum(a.get("x2", "0")), _fnum(a.get("y2", "0")))
+        d = drv.drive_subpaths([[p0, [("L", p1)], False]], m)
+        if d is None:
+            return None
+        # a <line> is never filled, but a <path> would inherit fill: pin it to none
+        return _rebuild("path", attrs, {"d": d, "fill": "none"}, ("x1", "y1", "x2", "y2"), selfc), "path"
+    if name in ("polyline", "polygon") and "points" in a:
+        v = [float(t) for t in _NUM.findall(a["points"])]
+        if len(v) < 4:
+            return None
+        pts = list(zip(v[0::2], v[1::2]))
+        d = drv.drive_subpaths([[pts[0], [("L", q) for q in pts[1:]], name == "polygon"]], m)
+        if d is None:
+            return None
+        return _rebuild("path", attrs, {"d": d}, ("points",), selfc), "path"
+    if name in ("circle", "ellipse"):
+        cx, cy = _fnum(a.get("cx", "0")), _fnum(a.get("cy", "0"))
+        if name == "circle":
+            rx = ry = _fnum(a.get("r", "0"))
+        else:
+            rx, ry = _fnum(a.get("rx", "0")), _fnum(a.get("ry", "0"))
+        if rx <= 0 or ry <= 0:
+            return None
+        scale = math.sqrt(abs(m[0] * m[3] - m[1] * m[2])) or 1.0
+        if max(rx, ry) * scale < drv.seg * 1.2:
+            # small dot: carried as a particle, shape preserved
+            a_, b_, c_, d_ = m[:4]
+            det = a_ * d_ - b_ * c_
+            if abs(det) < 1e-12:
+                return None
+            inv = (d_ / det, -b_ / det, -c_ / det, a_ / det)
+            nx, ny = drv.move((cx, cy), m, inv)
+            return _rebuild(name, attrs, {"cx": f"{nx:.1f}", "cy": f"{ny:.1f}"}, (), selfc), None
+        d = drv.drive_subpaths([_ellipse_subpath(cx, cy, rx, ry)], m)
+        if d is None:
+            return None
+        return _rebuild("path", attrs, {"d": d}, ("cx", "cy", "r", "rx", "ry"), selfc), "path"
+    if name == "rect":
+        x, y = _fnum(a.get("x", "0")), _fnum(a.get("y", "0"))
+        w, h = _fnum(a.get("width", "0")), _fnum(a.get("height", "0"))
+        if "%" in a.get("width", "") or w <= 0 or h <= 0:
+            return None
+        if w >= stage_w * 0.9 and h >= stage_h * 0.9:
+            return None  # backgrounds stay put
+        rx = _fnum(a.get("rx", a.get("ry", "0")))
+        ry = _fnum(a.get("ry", a.get("rx", "0")))
+        rx, ry = min(rx, w / 2), min(ry, h / 2)
+        if rx > 0 and ry > 0:
+            dd = (f"M {x + rx},{y} L {x + w - rx},{y} A {rx},{ry} 0 0 1 {x + w},{y + ry} L {x + w},{y + h - ry} "
+                  f"A {rx},{ry} 0 0 1 {x + w - rx},{y + h} L {x + rx},{y + h} A {rx},{ry} 0 0 1 {x},{y + h - ry} "
+                  f"L {x},{y + ry} A {rx},{ry} 0 0 1 {x + rx},{y} Z")
+            subs = parse_path(dd)
+        else:
+            subs = [[(x, y), [("L", (x + w, y)), ("L", (x + w, y + h)), ("L", (x, y + h))], True]]
+        d = drv.drive_subpaths(subs, m)
+        if d is None:
+            return None
+        return _rebuild("path", attrs, {"d": d}, ("x", "y", "width", "height", "rx", "ry"), selfc), "path"
+    if name == "text" and "x" in a and "y" in a and " " not in a["x"].strip():
+        a_, b_, c_, d_ = m[:4]
+        det = a_ * d_ - b_ * c_
+        if abs(det) < 1e-12:
+            return None
+        inv = (d_ / det, -b_ / det, -c_ / det, a_ / det)
+        nx, ny = drv.move((_fnum(a["x"]), _fnum(a["y"])), m, inv)
+        return _rebuild("text", attrs, {"x": f"{nx:.1f}", "y": f"{ny:.1f}"}, (), selfc), None
+    return None
+
+
+def _rebuild(name, attrs, new, drop, selfc):
+    kept = [(k, v) for k, v in _ATTR.findall(attrs) if k not in new and k not in drop]
+    s = f"<{name}" + "".join(f' {k}="{v}"' for k, v in kept) + "".join(f' {k}="{v}"' for k, v in new.items())
+    return s + ("/>" if selfc else ">")
+
+
+# ----------------------------------------------------------------------------- entry point
+
+def drive_svg(svg_path: str, engine: str, seed: int, strength: float = 0.6) -> dict:
+    """Transport the artwork in ``svg_path`` through the engine's simulation (in place).
+
+    Returns a small report dict: {"mode", "points", "skipped"}.
+    """
+    mode, gain = sim_mode_for(engine)
+    strength = max(0.0, min(1.5, float(strength or 0.0)))
+    if mode is None or strength <= 0.0 or not os.path.exists(svg_path):
+        return {"mode": mode, "points": 0, "skipped": True}
+    from .postprocess import _find_group
+    with open(svg_path, "r", encoding="utf-8") as fh:
+        svg = fh.read()
+    span = _find_group(svg, "sim-stage")
+    if not span:
+        return {"mode": mode, "points": 0, "skipped": True}
+    mw = re.search(r'<svg\b[^>]*\bwidth="([\d.]+)"[^>]*\bheight="([\d.]+)"', svg)
+    W, H = (float(mw.group(1)), float(mw.group(2))) if mw else (1920.0, 1080.0)
+    gw, gh, cell, dx, dy = simulate_flowmap(W, H, seed, mode, strength * gain)
+    inner = svg[span[1]:span[2]]
+    sc = min(W, H) / 1080.0
+    # densify finer on light scenes, coarser on very heavy ones (keeps files and rsvg fast)
+    seg = 9.0 * sc * max(1.0, (len(inner) / 2.5e6) ** 0.5)
+    drv = _Driver(gw, gh, cell, dx, dy, seg)
+    new_inner = _drive_stage(inner, drv, W, H)
+    svg = svg[:span[1]] + new_inner + svg[span[2]:]
+    write_svg(svg_path, svg)
+    return {"mode": mode, "points": drv.points, "skipped": False}

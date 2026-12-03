@@ -354,43 +354,6 @@ def gen_boids(W, H, seed, pal, out_svg):
     c.render(out_svg)
 
 
-def gen_lsystem(W, H, seed, pal, out_svg):
-    rng = random.Random(seed)
-    c = CanvasComposer(W, H, seed, pal, "gallery", "STOCHASTIC L-SYSTEM // BOTANICAL CANOPY", "LINDENMAYER GRAMMAR")
-    sc = c.sc
-    ground_y = c.y0 + c.ch * 0.86
-    c.add(f'<line x1="{c.x0 + 60*sc:.1f}" y1="{ground_y:.1f}" x2="{c.x0 + c.cw - 60*sc:.1f}" y2="{ground_y:.1f}" stroke="{pal["muted"]}" stroke-width="{1.2*sc:.2f}" opacity="0.5"/>')
-    trunks, twigs, blossoms = [], [], []
-
-    def branch(x, y, ang, length, depth, width):
-        if depth <= 0:
-            if rng.random() < 0.75:
-                r = rng.uniform(3.0, 7.5) * sc
-                blossoms.append(f'<circle class="pulse-node" cx="{x:.1f}" cy="{y:.1f}" r="{r:.1f}" fill="{pal["accent"]}" opacity="{rng.uniform(0.45, 0.85):.2f}"/>')
-            return
-        nx, ny = x + math.cos(ang) * length, y + math.sin(ang) * length
-        seg = f"M {x:.1f},{y:.1f} L {nx:.1f},{ny:.1f}"
-        (trunks if depth >= 5 else twigs).append((seg, width))
-        spread = rng.uniform(0.26, 0.48)
-        shrink = rng.uniform(0.72, 0.84)
-        branch(nx, ny, ang - spread + rng.uniform(-0.08, 0.08), length * shrink, depth - 1, width * 0.70)
-        branch(nx, ny, ang + spread + rng.uniform(-0.08, 0.08), length * shrink, depth - 1, width * 0.70)
-        if depth >= 4 and rng.random() < 0.45:
-            branch(nx, ny, ang + rng.uniform(-0.14, 0.14), length * 0.75, depth - 2, width * 0.58)
-
-    for tx, tang, tlen, tdep, tw in [(c.x0 + c.cw * 0.28, -math.pi * 0.5 + 0.06, 155 * sc, 7, 11.0 * sc),
-                                     (c.x0 + c.cw * 0.54, -math.pi * 0.5 - 0.04, 195 * sc, 8, 14.0 * sc),
-                                     (c.x0 + c.cw * 0.76, -math.pi * 0.5 + 0.08, 140 * sc, 7, 10.0 * sc)]:
-        branch(tx, ground_y, tang, tlen, tdep, tw)
-
-    c.add('<g id="layer-contours">')
-    for seg, w in trunks:
-        c.add(f'<path d="{seg}" stroke="{pal["ink"]}" stroke-width="{w:.2f}" stroke-linecap="round"/>')
-    for seg, w in twigs:
-        c.add(f'<path d="{seg}" stroke="{pal["secondary"]}" stroke-width="{max(0.8*sc, w):.2f}" stroke-linecap="round" opacity="0.82"/>')
-    c.add("".join(blossoms))
-    c.add('</g>')
-    c.render(out_svg)
 
 
 def gen_bauhaus(W, H, seed, pal, out_svg):
@@ -726,35 +689,6 @@ def gen_ridge(W, H, seed, pal, out_svg):
     c.render(out_svg)
 
 
-def gen_phyllotaxis(W, H, seed, pal, out_svg):
-    rng = random.Random(seed)
-    c = CanvasComposer(W, H, seed, pal, "gallery", "VOGEL PHYLLOTAXIS // GOLDEN ANGLE 137.508°", "FIBONACCI SPIRAL PACKING")
-    sc = c.sc
-    cx, cy = W * 0.5, H * 0.5
-    max_r = min(c.cw, c.ch) * 0.45
-    golden_angle = math.pi * (3.0 - math.sqrt(5.0))
-    n_seeds = 1450
-    c_scale = max_r / math.sqrt(n_seeds)
-    twist = rng.uniform(-0.0004, 0.0004)
-    dots_a, dots_b, dots_c = [], [], []
-    for n in range(1, n_seeds + 1):
-        r = c_scale * math.sqrt(n)
-        theta = n * golden_angle + n * twist
-        x, y = cx + r * math.cos(theta), cy + r * math.sin(theta)
-        rad = (1.6 + (n / n_seeds) * 5.8) * sc
-        el = f'<circle cx="{x:.1f}" cy="{y:.1f}" r="{rad:.2f}"/>'
-        if n % 13 == 0 or n % 21 == 0:
-            dots_a.append(el)
-        elif n % 5 == 0:
-            dots_b.append(el)
-        else:
-            dots_c.append(el)
-    c.add(f'<g class="orbit-body" data-cx="{cx:.1f}" data-cy="{cy:.1f}" data-period="200">')
-    c.add(f'<g fill="{pal["muted"]}" opacity="0.62">{"".join(dots_c)}</g>')
-    c.add(f'<g fill="{pal["secondary"]}" opacity="0.80">{"".join(dots_b)}</g>')
-    c.add(f'<g fill="{pal["accent"]}" opacity="0.92">{"".join(dots_a)}</g>')
-    c.add('</g>')
-    c.render(out_svg)
 
 
 def gen_origami(W, H, seed, pal, out_svg):
@@ -786,33 +720,6 @@ def gen_origami(W, H, seed, pal, out_svg):
     c.render(out_svg)
 
 
-def gen_caustics(W, H, seed, pal, out_svg):
-    rng = random.Random(seed)
-    c = CanvasComposer(W, H, seed, pal, "fullbleed", "OPTICAL CAUSTICS // SNELL REFRACTION", "WAVEFRONT FOCUSING ENVELOPE")
-    sc = c.sc
-    nx, ny = 140, 80
-    accum = [[0] * nx for _ in range(ny)]
-    p1, p2 = rng.uniform(0, 6.28), rng.uniform(0, 6.28)
-    for j in range(ny * 2):
-        sy = j / (ny * 2.0)
-        for i in range(nx * 2):
-            sx = i / (nx * 2.0)
-            gx = math.cos(sx * 16.0 + p1) * 0.6 + math.cos((sx + sy) * 24.0 + p2) * 0.4
-            gy = math.sin(sy * 14.0 + p2) * 0.6 + math.sin((sx - sy) * 22.0 + p1) * 0.4
-            bx, by = int((sx + gx * 0.081) * (nx - 1)), int((sy + gy * 0.081) * (ny - 1))
-            if 0 <= bx < nx and 0 <= by < ny:
-                accum[by][bx] += 1
-    c.add('<g id="layer-contours">')
-    for idx_l, lv in enumerate([3.5, 5.5, 7.5, 10.0]):
-        chains = chain_segments(marching_squares(accum, W, H, lv))
-        if not chains:
-            continue
-        col = pal["accent"] if idx_l == 3 else (pal["secondary"] if idx_l == 2 else pal["muted"])
-        sw = (2.2 if idx_l == 3 else (1.4 if idx_l == 2 else 0.9)) * sc
-        op = 0.88 if idx_l >= 2 else 0.48
-        c.add(f'<path d="{" ".join(catmull_rom_svg(ch) for ch in chains)}" fill="none" stroke="{col}" stroke-width="{sw:.2f}" opacity="{op:.2f}"/>')
-    c.add('</g>')
-    c.render(out_svg)
 
 
 def gen_diffraction(W, H, seed, pal, out_svg):

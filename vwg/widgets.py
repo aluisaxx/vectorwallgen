@@ -1,6 +1,24 @@
 import math
 import time
 import tkinter as tk
+import tkinter.font as tkfont
+
+from . import theme as _theme
+
+_FONT_CACHE = {}
+
+
+def text_width(widget, text, font):
+    """Pixel width of text in font (cached Font objects; falls back to an estimate)."""
+    try:
+        key = tuple(font) if isinstance(font, (list, tuple)) else font
+        f = _FONT_CACHE.get(key)
+        if f is None:
+            f = tkfont.Font(root=widget, font=font)
+            _FONT_CACHE[key] = f
+        return f.measure(text)
+    except Exception:
+        return int(len(text) * 8.2)
 
 
 # ----------------------------------------------------------------------------- animation helpers
@@ -91,9 +109,10 @@ class HoverTooltip:
         self.tip_win = tw = tk.Toplevel(self.widget)
         tw.wm_overrideredirect(True)
         tw.wm_geometry(f"+{x}+{y}")
-        frame = tk.Frame(tw, bg="#1E2738", highlightbackground="#3B4963", highlightthickness=1, padx=10, pady=6)
+        t = _theme.CURRENT
+        frame = tk.Frame(tw, bg=t["tip_bg"], highlightbackground=t["tip_border"], highlightthickness=1, padx=10, pady=6)
         frame.pack()
-        tk.Label(frame, text=msg, bg="#1E2738", fg="#F3F6FA", font=("Sans", 8),
+        tk.Label(frame, text=msg, bg=t["tip_bg"], fg=t["tip_fg"], font=("Sans", 8),
                  justify="left", wraplength=280).pack()
 
     def _hide(self, _event=None):
@@ -134,14 +153,21 @@ class PillButton(tk.Canvas):
         self.bind("<Configure>", lambda _e: self._draw())
         self.bind("<Enter>", self._on_enter)
         self.bind("<Leave>", self._on_leave)
+        self.bind("<ButtonPress-1>", self._on_press)
         self.bind("<ButtonRelease-1>", self._on_click)
+        self._pressed = False
         self._draw()
+
+    def _on_press(self, _e):
+        if self._state == "normal":
+            self._pressed = True
+            self._draw()
 
     def _recalc_width(self):
         if getattr(self, "_flex", False):
             self.configure(width=40)
             return
-        w = max(38, int(len(self._text) * 8.2 + self._padx * 2))
+        w = max(38, int(text_width(self, self._text, self._font) + self._padx * 2 + 4))
         self.configure(width=w)
 
     def set_text(self, text):
@@ -190,8 +216,12 @@ class PillButton(tk.Canvas):
         self._draw()
         self._animate_hover(0.0)
 
-    def _on_click(self, _e):
-        if self._state == "normal" and self._command:
+    def _on_click(self, e):
+        was = self._pressed
+        self._pressed = False
+        self._draw()
+        inside = 0 <= e.x <= self.winfo_width() and 0 <= e.y <= self.winfo_height()
+        if was and inside and self._state == "normal" and self._command:
             self._command()
 
     def _round_rect(self, x1, y1, x2, y2, r, **kw):
@@ -208,10 +238,15 @@ class PillButton(tk.Canvas):
         h = self._height
         ht = self._hover_t if self._state == "normal" else 0.0
         fill = lerp_hex(self._bg_base, self._bg_hover, ht)
-        fg = self._fg_base if self._state == "normal" else "#5D6B82"
+        if getattr(self, "_pressed", False):
+            fill = lerp_hex(fill, self._fg_base, 0.12)
+        fg = self._fg_base if self._state == "normal" else _theme.CURRENT["disabled"]
         border = lerp_hex(self._border, self._fg_base, ht * 0.45) if self._state == "normal" else self._border
-        self._round_rect(1, 1, w - 1, h - 1, self._radius, fill=fill, outline=border, width=1)
-        self.create_text(w * 0.5, h * 0.5 + (-1 if ht > 0.5 else 0), text=self._text, fill=fg, font=self._font)
+        inset = 1.5 if getattr(self, "_pressed", False) else 0.0   # tactile press: the pill sinks slightly
+        self._round_rect(1 + inset, 1 + inset, w - 1 - inset, h - 1 - inset, self._radius, fill=fill,
+                         outline=border, width=1)
+        self.create_text(w * 0.5, h * 0.5 + (-1 if ht > 0.5 and not inset else 0), text=self._text, fill=fg,
+                         font=self._font)
 
 
 
@@ -280,7 +315,7 @@ class ToastStack:
         self.cards = []
 
     def show(self, text, kind="info", ms=2600):
-        colors = {"info": self.accent, "ok": "#34D399", "err": "#F87171"}
+        colors = {"info": self.accent, "ok": _theme.CURRENT["ok"], "err": _theme.CURRENT["err"]}
         frame = tk.Frame(self.host, bg=self.bg, highlightbackground=self.border, highlightthickness=1)
         tk.Frame(frame, bg=colors.get(kind, self.accent), width=4).pack(side="left", fill="y")
         tk.Label(frame, text=text, bg=self.bg, fg=self.fg, font=("Sans", 9, "bold"),
@@ -321,3 +356,273 @@ class ToastStack:
                 pass
             self._layout()
         Tween(self.host, 200, step, done=done)
+
+
+# ----------------------------------------------------------------------------- v16 controls
+
+class _VarWidget(tk.Canvas):
+    """Canvas control bound to a Tk variable; removes its trace when destroyed."""
+
+    def _bind_var(self, variable):
+        self._var = variable
+        self._trace = variable.trace_add("write", lambda *_a: self._on_var())
+        self.bind("<Destroy>", self._unbind_var, add="+")
+
+    def _unbind_var(self, _e=None):
+        if getattr(self, "_trace", None):
+            try:
+                self._var.trace_remove("write", self._trace)
+            except Exception:
+                pass
+            self._trace = None
+
+    def _on_var(self):
+        try:
+            self._sync()
+        except tk.TclError:
+            self._unbind_var()
+
+    def configure(self, cnf=None, **kw):  # drop-in support for .configure(text=...)
+        if "text" in kw:
+            self._text = kw.pop("text")
+            self._relayout()
+        if cnf or kw:
+            return super().configure(cnf, **kw)
+
+    config = configure
+
+    def set_text(self, text):
+        self.configure(text=text)
+
+    def _relayout(self):
+        self._draw()
+
+
+def _round_rect(cv, x1, y1, x2, y2, r, **kw):
+    r = max(0.0, min(r, (x2 - x1) / 2, (y2 - y1) / 2))
+    pts = [x1 + r, y1, x2 - r, y1, x2, y1, x2, y1 + r, x2, y2 - r, x2, y2, x2 - r, y2, x1 + r, y2,
+           x1, y2, x1, y2 - r, x1, y1 + r, x1, y1]
+    return cv.create_polygon(pts, smooth=True, **kw)
+
+
+class ChipToggle(_VarWidget):
+    """Segmented-control chip: one value of a shared variable, animated selection fill."""
+
+    def __init__(self, parent, text, variable, value, command=None, accent=None, height=28,
+                 font=("Sans", 8, "bold"), padx=10, radius=8, flex=False):
+        t = _theme.CURRENT
+        super().__init__(parent, height=height, bg=parent.cget("bg"), highlightthickness=0, bd=0, cursor="hand2")
+        self._text, self._value, self._command = text, value, command
+        self._accent = accent or t["accent"]
+        self._font, self._padx, self._radius, self._h, self._flex = font, padx, radius, height, flex
+        self._sel_t = 1.0 if str(variable.get()) == str(value) else 0.0
+        self._hov_t = 0.0
+        self._tw = None
+        self._bind_var(variable)
+        self._relayout()
+        self.bind("<Configure>", lambda _e: self._draw())
+        self.bind("<Enter>", lambda _e: self._hover(1.0))
+        self.bind("<Leave>", lambda _e: self._hover(0.0))
+        self.bind("<ButtonRelease-1>", self._click)
+
+    def _relayout(self):
+        if not self._flex:
+            super().configure(width=max(30, int(text_width(self, self._text, self._font) + self._padx * 2 + 4)))
+        else:
+            super().configure(width=30)
+        self._draw()
+
+    def _hover(self, target):
+        start = self._hov_t
+
+        def step(t):
+            self._hov_t = start + (target - start) * t
+            self._draw()
+        Tween(self, 120, step)
+
+    def _click(self, _e):
+        self._var.set(self._value)
+        if self._command:
+            self._command()
+
+    def _sync(self):
+        target = 1.0 if str(self._var.get()) == str(self._value) else 0.0
+        if target == self._sel_t:
+            return
+        if self._tw is not None:
+            self._tw.cancel()
+        start = self._sel_t
+
+        def step(t):
+            self._sel_t = start + (target - start) * t
+            self._draw()
+        self._tw = Tween(self, 180, step)
+
+    def _draw(self):
+        t = _theme.CURRENT
+        self.delete("all")
+        w = max(20, self.winfo_width() if self.winfo_width() > 1 else self.winfo_reqwidth())
+        h = self._h
+        base = lerp_hex(t["card"], t["card_hover"], self._hov_t)
+        fill = lerp_hex(base, self._accent, self._sel_t)
+        border = lerp_hex(t["border"], self._accent, max(self._sel_t, self._hov_t * 0.5))
+        fg = lerp_hex(t["fg"], t["accent_fg"] if self._accent == t["accent"] else _contrast(self._accent), self._sel_t)
+        _round_rect(self, 1, 1, w - 1, h - 1, self._radius, fill=fill, outline=border, width=1)
+        self.create_text(w / 2, h / 2, text=self._text, fill=fg, font=self._font)
+
+
+def _contrast(hex_col):
+    try:
+        r, g, b = _hex_to_rgb(hex_col)
+    except Exception:
+        return "#FFFFFF"
+    return "#0B0F17" if (0.299 * r + 0.587 * g + 0.114 * b) / 255 > 0.6 else "#FFFFFF"
+
+
+class Switch(_VarWidget):
+    """Toggle switch with a sliding knob and a label (replaces Checkbutton)."""
+
+    def __init__(self, parent, text, variable, fg=None, font=("Sans", 8), height=24, command=None):
+        super().__init__(parent, height=height, bg=parent.cget("bg"), highlightthickness=0, bd=0, cursor="hand2")
+        self._text, self._fg, self._font, self._h, self._command = text, fg, font, height, command
+        self._on_t = 1.0 if variable.get() else 0.0
+        self._hov = False
+        self._tw = None
+        self._bind_var(variable)
+        self._relayout()
+        self.bind("<Configure>", lambda _e: self._draw())
+        self.bind("<Enter>", lambda _e: self._set_hover(True))
+        self.bind("<Leave>", lambda _e: self._set_hover(False))
+        self.bind("<ButtonRelease-1>", self._click)
+
+    def _relayout(self):
+        super().configure(width=int(46 + text_width(self, self._text, self._font)))
+        self._draw()
+
+    def _set_hover(self, on):
+        self._hov = on
+        self._draw()
+
+    def _click(self, _e):
+        self._var.set(not bool(self._var.get()))
+        if self._command:
+            self._command()
+
+    def _sync(self):
+        target = 1.0 if self._var.get() else 0.0
+        if self._tw is not None:
+            self._tw.cancel()
+        start = self._on_t
+
+        def step(t):
+            self._on_t = start + (target - start) * t
+            self._draw()
+        self._tw = Tween(self, 170, step)
+
+    def _draw(self):
+        t = _theme.CURRENT
+        self.delete("all")
+        h = self._h
+        tw_, th_ = 30, 16
+        y0 = (h - th_) / 2
+        track = lerp_hex(t["track"] if not self._hov else t["card_hover"], t["accent"], self._on_t)
+        _round_rect(self, 2, y0, 2 + tw_, y0 + th_, th_ / 2, fill=track,
+                    outline=lerp_hex(t["border"], t["accent"], self._on_t), width=1)
+        kx = 2 + th_ / 2 + (tw_ - th_) * ease_in_out(self._on_t)
+        kr = th_ / 2 - 2.5
+        knob = lerp_hex(t["muted"], t["accent_fg"] if t["accent_fg"] != t["bg"] else "#FFFFFF", self._on_t)
+        self.create_oval(kx - kr, h / 2 - kr, kx + kr, h / 2 + kr, fill=knob, outline="")
+        self.create_text(40, h / 2, text=self._text, anchor="w", fill=self._fg or t["fg"], font=self._font)
+
+
+class Slider(_VarWidget):
+    """Rounded track slider; fills from zero for bipolar ranges. Drag, click, arrow keys."""
+
+    def __init__(self, parent, variable, from_, to, resolution=0.01, command=None, accent=None, height=22):
+        super().__init__(parent, height=height, bg=parent.cget("bg"), highlightthickness=0, bd=0,
+                         cursor="sb_h_double_arrow", width=120, takefocus=1)
+        self._lo, self._hi, self._res, self._command = float(from_), float(to), float(resolution), command
+        self._accent = accent
+        self._h = height
+        self._hov_t = 0.0
+        self._drag = False
+        self._bind_var(variable)
+        self.bind("<Configure>", lambda _e: self._draw())
+        self.bind("<Enter>", lambda _e: self._hover(1.0))
+        self.bind("<Leave>", lambda _e: self._hover(0.0) if not self._drag else None)
+        self.bind("<ButtonPress-1>", self._press)
+        self.bind("<B1-Motion>", self._move)
+        self.bind("<ButtonRelease-1>", self._release)
+        self.bind("<Left>", lambda _e: self._nudge(-1))
+        self.bind("<Right>", lambda _e: self._nudge(1))
+        self._draw()
+
+    def _hover(self, target):
+        start = self._hov_t
+
+        def step(t):
+            self._hov_t = start + (target - start) * t
+            self._draw()
+        Tween(self, 140, step)
+
+    def _x_to_val(self, x):
+        w = max(30, self.winfo_width())
+        f = max(0.0, min(1.0, (x - 9) / (w - 18)))
+        v = self._lo + f * (self._hi - self._lo)
+        if self._res > 0:
+            v = round(v / self._res) * self._res
+        return max(self._lo, min(self._hi, v))
+
+    def _set(self, v):
+        if abs(float(self._var.get()) - v) > 1e-12:
+            self._var.set(v)
+            if self._command:
+                self._command(v)
+
+    def _press(self, e):
+        self.focus_set()
+        self._drag = True
+        self._set(self._x_to_val(e.x))
+
+    def _move(self, e):
+        if self._drag:
+            self._set(self._x_to_val(e.x))
+
+    def _release(self, _e):
+        self._drag = False
+        self._draw()
+
+    def _nudge(self, d):
+        self._set(max(self._lo, min(self._hi, float(self._var.get()) + d * self._res)))
+
+    def _sync(self):
+        self._draw()
+
+    def _draw(self):
+        t = _theme.CURRENT
+        acc = self._accent or t["accent"]
+        self.delete("all")
+        w = max(30, self.winfo_width() if self.winfo_width() > 1 else 120)
+        h = self._h
+        cy = h / 2
+        x0, x1 = 9, w - 9
+        try:
+            v = float(self._var.get())
+        except (tk.TclError, ValueError):
+            v = self._lo
+        f = (v - self._lo) / ((self._hi - self._lo) or 1.0)
+        zero = 0.0 if self._lo >= 0 else (0 - self._lo) / (self._hi - self._lo)
+        _round_rect(self, x0, cy - 2, x1, cy + 2, 2, fill=t["track"], outline="")
+        a, b = sorted((zero, f))
+        if b - a > 0.002:
+            _round_rect(self, x0 + (x1 - x0) * a, cy - 2, x0 + (x1 - x0) * b, cy + 2, 2, fill=acc, outline="")
+        if self._lo < 0 < self._hi:
+            zx = x0 + (x1 - x0) * zero
+            self.create_line(zx, cy - 5, zx, cy + 5, fill=t["border"])
+        kx = x0 + (x1 - x0) * f
+        r = 5.5 + 1.8 * self._hov_t + (1.0 if self._drag else 0.0)
+        if self._hov_t > 0.01:
+            halo = lerp_hex(self.cget("bg"), acc, 0.25 * self._hov_t)
+            self.create_oval(kx - r - 4, cy - r - 4, kx + r + 4, cy + r + 4, fill=halo, outline="")
+        self.create_oval(kx - r, cy - r, kx + r, cy + r, fill=lerp_hex(t["panel"], "#FFFFFF", 0.6),
+                         outline=acc, width=2)

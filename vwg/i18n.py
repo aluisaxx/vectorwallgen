@@ -359,5 +359,29 @@ STRINGS["en"].update({
     "kbd_hint": "Ctrl+D preview \u00b7 Ctrl+G export \u00b7 Ctrl+R shuffle \u00b7 Ctrl+E variations \u00b7 Ctrl+F search",
 })
 
+# ---- v16 strings: SOL/LUNA themes and the simulation driver
+STRINGS["pl"].update({
+    "tip_theme": "Motyw interfejsu: SOL (jasny) lub LUNA (ciemny)",
+    "toast_theme": "Motyw {name}", "toast_theme_busy": "Poczekaj na koniec renderowania",
+    "sec_sim": "NAP\u0118D SYMULACJI",
+    "sim_drive_label": "Si\u0142a symulacji",
+    "sim_native": "{engine} jest samodzieln\u0105 symulacj\u0105 fizyczn\u0105 \u2014 suwak go nie zmienia.",
+    "sim_mode_fluid": "{engine}: geometria niesiona przez p\u0142yn Naviera-Stokesa (transport Lagrange'a, marmurkowanie).",
+    "sim_mode_wave": "{engine}: geometria za\u0142amana przez falow\u0105 powierzchni\u0119 wody (r\u00f3wnanie falowe).",
+    "sim_mode_nbody": "{engine}: geometria porwana przez grawitacj\u0119 N cia\u0142 (ca\u0142kowanie leapfrog).",
+    "sim_off": "(wy\u0142\u0105czone przy 0)",
+})
+STRINGS["en"].update({
+    "tip_theme": "Interface theme: SOL (light) or LUNA (dark)",
+    "toast_theme": "{name} theme", "toast_theme_busy": "Wait for the render to finish",
+    "sec_sim": "SIMULATION DRIVE",
+    "sim_drive_label": "Simulation strength",
+    "sim_native": "{engine} is a physics simulation in its own right \u2014 this slider leaves it unchanged.",
+    "sim_mode_fluid": "{engine}: geometry is carried by a Navier-Stokes fluid (Lagrangian transport, marbling).",
+    "sim_mode_wave": "{engine}: geometry is refracted through a rippling water surface (wave equation).",
+    "sim_mode_nbody": "{engine}: geometry is swept along by N-body gravity (leapfrog integration).",
+    "sim_off": "(off at 0)",
+})
+
 CONFIG_DIR = os.path.expanduser("~/.config/vectorwallgen")
 STATE_FILE = os.path.join(CONFIG_DIR, "state.json")
