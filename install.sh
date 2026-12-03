@@ -117,6 +117,31 @@ install_app() {
     echo "[2/6] Copying application to $INSTALL_DIR..."
     mkdir -p "$INSTALL_DIR" "$BIN_DIR" "$APPS_DIR" "$ICON_DIR" "$MAN_DIR" "$BASH_COMP_DIR" "$ZSH_COMP_DIR"
     mkdir -p "$WALL_DIR/html" "$WALL_DIR/png" "$WALL_DIR/svg"
+        # 0. Wykrywanie istniejacej instalacji i usuwanie duplikatow .desktop
+    INSTALLED_VER=""
+    if [[ -f "$INSTALL_DIR/vwg/__init__.py" ]]; then
+        INSTALLED_VER=$(grep -E '^APP_VERSION' "$INSTALL_DIR/vwg/__init__.py" | cut -d'"' -f2 || true)
+    elif [[ -f "$INSTALL_DIR/ultimatum_studio.py" ]]; then
+        INSTALLED_VER=$(grep -E 'APP_VERSION|STUDIO v' "$INSTALL_DIR/ultimatum_studio.py" | head -n1 | grep -oE '[0-9]+\.[0-9]+' || echo "legacy")
+    fi
+
+    if [[ -n "$INSTALLED_VER" ]]; then
+        echo "[INFO] Wykryto istniejącą instalację VectorWallGen (v$INSTALLED_VER) -> aktualizacja do v$APP_VERSION..."
+    else
+        echo "[INFO] Brak poprzedniej instalacji -> czysta instalacja VectorWallGen v$APP_VERSION..."
+    fi
+
+    # Usun ewentualne stare/duplikujace sie pliki .desktop po poprzednich nazwach projektu
+    for old_desk in \
+        "$HOME/.local/share/applications/sol-luna-studio.desktop" \
+        "$HOME/.local/share/applications/ultimatum-studio.desktop" \
+        "$HOME/.local/share/applications/ultimatum_studio.desktop" \
+        "$HOME/.local/share/applications/VectorWallGen.desktop"; do
+        if [[ -f "$old_desk" ]]; then
+            rm -f "$old_desk"
+        fi
+    done
+
     cp "$SCRIPT_DIR/ultimatum_studio.py" "$INSTALL_DIR/ultimatum_studio.py"
     rm -rf "$INSTALL_DIR/vwg"
     if [[ -d "$SCRIPT_DIR/vwg" ]]; then
@@ -293,3 +318,18 @@ case "${1:-}" in
         esac
         ;;
 esac
+
+
+    # Odswiezenie bazy .desktop oraz pamieci podrecznej ikon (KDE / GNOME / XDG)
+    if command -v update-desktop-database >/dev/null 2>&1; then
+        update-desktop-database "$HOME/.local/share/applications" >/dev/null 2>&1 || true
+    fi
+    if command -v gtk-update-icon-cache >/dev/null 2>&1; then
+        gtk-update-icon-cache -f -t "$HOME/.local/share/icons/hicolor" >/dev/null 2>&1 || true
+    fi
+    rm -f "$HOME/.cache/icon-cache.kcache" >/dev/null 2>&1 || true
+    if command -v kbuildsycoca6 >/dev/null 2>&1; then
+        kbuildsycoca6 --noincremental >/dev/null 2>&1 || true
+    elif command -v kbuildsycoca5 >/dev/null 2>&1; then
+        kbuildsycoca5 --noincremental >/dev/null 2>&1 || true
+    fi
