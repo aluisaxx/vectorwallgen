@@ -1,10 +1,10 @@
 # VectorWallGen
 
-Procedural 5K/8K vector and live HTML5 wallpaper studio for Linux. Generates crisp, resolution-independent scientific simulations, cartographic maps, mathematical fractals, and animated browser wallpapers across **76 generative engines** and **24 curated color palettes** (plus custom 4-HEX palettes).
+Procedural 5K/8K vector and live HTML5 wallpaper studio for Linux. Generates crisp, resolution-independent scientific simulations, cartographic maps, mathematical fractals, and animated browser wallpapers across **79 generative engines** and **24 curated color palettes** (plus custom 4-HEX palettes).
 
 ## Features
 
-- **76 Generative Engines across 4 Categories (`SCI`, `ART`, `3D/Life`, `PRO`):**
+- **79 Generative Engines across 4 Categories (`SCI`, `ART`, `3D/Life`, `PRO`):**
   - **SCI:** Alpine hydrological erosion (with optional `.gpx` track overlay), classic NW 315° relief cartography (`topo_classic`), A*-routed urban masterplans, Coriolis tectonic world atlases, Keplerian ephemerides with H-R diagrams, 2nm VLSI silicon dies, hadal bathymetry, O'Neill orbital rings, particle collider bubble chambers, Runions morphogenesis, bioluminescent neural & mycelium networks (`biolume`), Chladni acoustic resonance with FFT harmonics (`cymatics`), RK4 N-body choreographies, involute tourbillon horology, P/S-wave seismology, global subsea/LEO fiber networks, and additional scientific/engineering simulations.
   - **ART:** 2D Biot-Savart vortex dynamics, Clifford/De Jong strange attractors, Penrose P3 quasicrystals, Gray-Scott Turing reaction-diffusion, Lloyd Voronoi tessellations, curl-noise flow fields, Reynolds boids, stochastic L-systems, Bauhaus grids, Ukiyo-e woodblock waves, Vasarely Op-Art, Gothic stained-glass roses, Wilson mazes with BFS solver, multi-pendulum harmonographs, MHD coronal loops, alpine FBM ridges, Vogel phyllotaxis, Miura-ori origami, Snell optical caustics, Huygens-Fresnel diffraction, and additional generative art engines.
   - **3D / Artificial Life:** 3D Lorenz attractors, non-orientable Klein bottles, isometric geological cross-sections, diffusion-limited aggregation (DLA), Lenia continuous cellular automata, and additional 3D/life generators.
@@ -33,6 +33,7 @@ Procedural 5K/8K vector and live HTML5 wallpaper studio for Linux. Generates cri
 - **Time-lapse export.** **Time-lapse** / **GIF** in the Simulation drive card (and `--timelapse mp4|gif`) films the simulation drive flowing from 0 to its current strength: every frame runs the engine's fluid, wave or N-body simulation for longer, so the artwork visibly flows into its final shape. Saved in `timelapse/`.
 - **Real multi-monitor spans.** The new **Auto** choice next to 1×/2×/3× (and `--monitors` on the command line) detects your monitor layout (Hyprland, Sway, KDE Plasma, or RandR/xrandr on X11 and XWayland), sizes the canvas to the whole layout and cuts the panorama along the real monitor rectangles, so the picture runs continuously across screens of different sizes, rotations and offsets. **Set wallpaper** then gives every monitor its own slice (KDE per screen, swww/hyprpaper/swaybg per output, feh per screen), or uses GNOME/Cinnamon's native *spanned* mode.
 - **Light/dark wallpaper pair.** **Render pair** (Automate page) and `--pair` render the same recipe with a light and a dark palette (SOL/LUNA, MIDSOL/MIDLUNA, PARCHMENT/NOIR, ...) and let the wallpaper follow the system colour scheme: natively on GNOME (`picture-uri` / `picture-uri-dark`) and KDE Plasma (a wallpaper package with `images` and `images_dark`); elsewhere a small watcher reads the XDG portal colour scheme (or the clock) and swaps the picture. `--pair-stop` stops it.
+- **Three new simulations (79 engines).** `erosion` carves a mountain range with thousands of rain droplets that pick up and drop sediment, then draws the hillshade, contour lines and the river network. `crystal` grows snowflake-like dendrites with a phase-field model of freezing, with growth rings marking the stages. `magnetic` scatters iron filings around bar magnets: each filing lines up with the field and drifts toward the poles, and field lines run from north to south.
 - **Fixed kaleidoscopes.** `kaleido-6/8/12` left an empty wedge near the canvas edge, because the mirrored source slice ran out of artwork before the corners. The source wedge now sits on the canvas's long axis and is scaled just enough to reach every corner, in landscape and portrait.
 
 ## What's new in v16.2
@@ -88,7 +89,7 @@ vectorwallgen/
     ├── __init__.py           # Package metadata and version constants (v16.3)
     ├── i18n.py               # PL/EN localization dictionaries and translation helpers
     ├── palettes.py           # 24 curated palettes, custom RGB builder, and starter presets
-    ├── catalog.py            # Bilingual catalog metadata for all 76 generative engines
+    ├── catalog.py            # Bilingual catalog metadata for all 79 generative engines
     ├── geometry.py           # Marching squares, Catmull-Rom splines, FBM/Curl noise, GPX & HUD charts
     ├── composer.py           # UTM frame templates, CanvasComposer, and involute gear builders
     ├── postprocess.py        # Symmetries (incl. kaleido-12/spiral-4/radial-echo), moods & optical SVG filters
@@ -96,6 +97,7 @@ vectorwallgen/
     ├── monitors.py           # Monitor layout detection (hyprctl/swaymsg/kscreen-doctor/xrandr) and continuous spans
     ├── themepair.py          # Light/dark wallpaper pairs following the system colour scheme
     ├── livewall.py           # Live animated desktop wallpaper: seamless video loops + mpvpaper/swww/xwinwrap players
+    ├── engines_v163.py       # v16.3 simulations: hydraulic erosion, phase-field crystal growth, iron filings
     ├── system_io.py          # Wayland/X11 wallpaper setters, multi-monitor split, systemd timer & PNG recipes
     ├── engines_sci.py        # Scientific, cartographic, and engineering engines (SCI)
     ├── engines_art.py        # Generative art and physics simulation engines (ART)

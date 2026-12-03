@@ -304,6 +304,19 @@ ENGINES_CATALOG = [
      {"pl": "Retrowave / Outrun", "en": "Retrowave / Outrun horizon"},
      {"pl": "Pasiaste s\u0142o\u0144ce, druciane g\u00f3ry i perspektywiczna siatka",
       "en": "Striped sun, wireframe mountains and a perspective grid floor"}),
+    # ---- v16.3 engines
+    ("erosion", "SCI",
+     {"pl": "Erozja hydrauliczna", "en": "Hydraulic erosion"},
+     {"pl": "Dziesi\u0105tki tysi\u0119cy kropel deszczu rze\u017ab\u0105 doliny, grzbiety i sie\u0107 rzeczn\u0105 w fraktalnym terenie",
+      "en": "Tens of thousands of rain droplets carve valleys, ridges and a river network into fractal terrain"}),
+    ("crystal", "ART",
+     {"pl": "Wzrost kryszta\u0142\u00f3w (dendryty)", "en": "Crystal growth (dendrites)"},
+     {"pl": "Model pola fazowego Kobayashiego: sze\u015bcioramienne kryszta\u0142y lodu rosn\u0105 w przech\u0142odzonej wodzie",
+      "en": "Kobayashi phase-field model: six-armed ice crystals grow into undercooled water"}),
+    ("magnetic", "SCI",
+     {"pl": "Opi\u0142ki w polu magnetycznym", "en": "Iron filings in a magnetic field"},
+     {"pl": "Magnesy sztabkowe; magnetoforeza uk\u0142ada opi\u0142ki w \u0142a\u0144cuchy wzd\u0142u\u017c linii pola",
+      "en": "Bar magnets; magnetophoresis chains the filings along the lines of force"}),
 ]
 
 

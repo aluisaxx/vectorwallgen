@@ -37,6 +37,7 @@ SIM_DRIVE_DEFAULT = 0.6
 NATIVE_SIM = {
     "physarum", "fluid", "galaxy", "lenia", "caustics", "phyllotaxis", "cymatics", "lsystem",
     "attractor", "field_lines", "reaction", "boids", "dla", "lorenz3d", "mycelium", "gravity", "map", "dunes",
+    "erosion", "crystal", "magnetic",
 }
 
 # which simulation carries which engine, and its relative amplitude
