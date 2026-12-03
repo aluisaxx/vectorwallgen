@@ -25,6 +25,13 @@ Procedural 5K/8K vector and live HTML5 wallpaper studio for Linux. Generates cri
   - Optional `systemd --user` hourly timer to automatically rotate wallpapers through the solar cycle (`SOL` → `MIDSOL` → `MIDLUNA` → `LUNA`).
 - **Bilingual Interface (PL / EN):** Instant live language switcher in the GUI and `--lang pl|en` CLI flag, plus Bash/Zsh tab completions and a `man` page.
 
+## What's new in v16.2
+
+- **Sharper, faster preview.** The preview renders only the visible viewport. Zoom and pan resample on worker threads, so the window never stutters. Zoom now goes up to 400%, and deep zoom re-rasterises the SVG so lines stay crisp.
+- **Live colour grading.** Exposure, contrast, saturation, hue, temperature and bloom update the preview while you drag, without a re-render.
+- **The recipe travels with the picture.** Every final PNG stores its full recipe (engine, palette, seed, size and all settings) in a `tEXt` chunk named `vectorwallgen`. **Load** accepts PNGs as well as JSON presets, so any wallpaper you made can be reopened and tweaked.
+- **Undo and redo** for every setting (`Ctrl+Z`, `Ctrl+Y`).
+
 ## What's new in v16.1
 
 - **A rewritten studio interface.** Every control is now drawn anti-aliased (Pillow sprites at 3× supersampling), so buttons, chips, toggles, sliders and lists have smooth rounded edges in both SOL and LUNA.
@@ -58,16 +65,16 @@ Procedural 5K/8K vector and live HTML5 wallpaper studio for Linux. Generates cri
 
 ## Project Structure
 
-VectorWallGen v16.1 is organized into a modular Python package (`vwg/`) with a lightweight entry point (`ultimatum_studio.py`), making it straightforward to add new generative engines, palettes, or desktop integrations:
+VectorWallGen v16.2 is organized into a modular Python package (`vwg/`) with a lightweight entry point (`ultimatum_studio.py`), making it straightforward to add new generative engines, palettes, or desktop integrations:
 
 ```text
 vectorwallgen/
 ├── ultimatum_studio.py       # Lightweight CLI & GUI entry point
-├── install.sh                # Distribution-aware Linux installer, upgrade sync & XDG/KDE cache refresh (v16.1)
+├── install.sh                # Distribution-aware Linux installer, upgrade sync & XDG/KDE cache refresh (v16.2)
 ├── LICENSE                   # GNU General Public License v3.0
 ├── README.md                 # Project documentation
 └── vwg/
-    ├── __init__.py           # Package metadata and version constants (v16.1)
+    ├── __init__.py           # Package metadata and version constants (v16.2)
     ├── i18n.py               # PL/EN localization dictionaries and translation helpers
     ├── palettes.py           # 24 curated palettes, custom RGB builder, and starter presets
     ├── catalog.py            # Bilingual catalog metadata for all 76 generative engines
@@ -75,7 +82,7 @@ vectorwallgen/
     ├── composer.py           # UTM frame templates, CanvasComposer, and involute gear builders
     ├── postprocess.py        # Symmetries (incl. kaleido-12/spiral-4/radial-echo), moods & optical SVG filters
     ├── live_html.py          # HTML5 live wallpaper export (animations, clock/solar HUD, shortcuts)
-    ├── system_io.py          # Wayland/X11 wallpaper setters, multi-monitor split & systemd timer
+    ├── system_io.py          # Wayland/X11 wallpaper setters, multi-monitor split, systemd timer & PNG recipes
     ├── engines_sci.py        # Scientific, cartographic, and engineering engines (SCI)
     ├── engines_art.py        # Generative art and physics simulation engines (ART)
     ├── engines_3d_pro.py     # 3D/Artificial Life & PRO engines + unified renderer registry
@@ -86,7 +93,7 @@ vectorwallgen/
     ├── render_worker.py      # Process-pool render jobs (generate -> simulate -> post-process -> PNG)
     ├── theme.py              # SOL (light) and LUNA (dark) interface design tokens
     ├── uikit.py              # Anti-aliased canvas UI kit: buttons, segmented, chips, toggles, sliders, lists, one animation clock
-    ├── gui.py                # Tkinter studio GUI (v16.1): icon rail, card inspector, glass toolbars, preview & A/B view
+    ├── gui.py                # Tkinter studio GUI (v16.2): icon rail, card inspector, glass toolbars, viewport preview, live grading & A/B view
     └── cli.py                # Interactive terminal CLI and headless auto-wallpaper runner
 ```
 
@@ -139,5 +146,5 @@ no credits, its fully vibe-coded
 
 ## Contributors
 
-- **[@sajdak00](https://github.com/sajdak00)**: author and maintainer
-- **Claude** (Anthropic): co-developer of v15.0, v16.0 and v16.1 (simulation engines and driver, colour grading, SOL/LUNA GUI rework, v16.1 interface rewrite, bug fixes)
+- **[@aluisaxx](https://github.com/aluisaxx)**: author and maintainer
+- **Claude** (Anthropic): co-developer of v15.0 to v16.2 (simulation engines and driver, colour grading, SOL/LUNA GUI rework, v16.1 interface rewrite, v16.2 preview and recipes, bug fixes)
