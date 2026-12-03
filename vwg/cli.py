@@ -99,10 +99,15 @@ def run_cli_mode(args):
         if export_html:
             try:
                 export_animated_html(svg_path, html_path,
-                                     f"{mode_type.upper()} // {name.upper()}", pal_copy)
+                                     f"{mode_type.upper()} // {name.upper()}", pal_copy,
+                                     subtitle=f"seed {seed} // {width}x{height}",
+                                     speed_mult=getattr(args, "html_speed", 1.0),
+                                     solar_cycle=not getattr(args, "no_solar", False),
+                                     show_clock=not getattr(args, "no_clock", False))
                 print(f"  [HTML] {html_path}")
             except Exception as exc:
-                print(f"  [WARN] HTML export failed: {exc}", file=sys.stderr)
+                print(f"  [ERR]  HTML export failed for {base_name}: {type(exc).__name__}: {exc}",
+                      file=sys.stderr)
 
         try:
             subprocess.run(

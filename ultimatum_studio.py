@@ -4,6 +4,7 @@ VectorWallGen // STUDIO v14.0 — Modular Entry Point
 GUI:  python3 ultimatum_studio.py [--lang pl|en]
 CLI:  python3 ultimatum_studio.py --cli [--lang pl|en]
 Auto: python3 ultimatum_studio.py --auto-wallpaper --type astro --mode auto
+HTML: python3 ultimatum_studio.py --html-only path/to/file.svg --palette-name eclipse
 """
 
 import argparse
@@ -38,6 +39,14 @@ def main():
     parser.add_argument("--gpx", default="", help="Optional .gpx track for map engine")
     parser.add_argument("--no-svg", action="store_true", help="Delete source SVG file")
     parser.add_argument("--no-html", action="store_true", help="Skip HTML generation")
+    parser.add_argument("--html-speed", type=float, default=1.0,
+                        help="Animation speed of the HTML5 live wallpaper (0.1-4.0)")
+    parser.add_argument("--no-solar", action="store_true", help="HTML5: disable day/night colour cycle")
+    parser.add_argument("--no-clock", action="store_true", help="HTML5: hide the clock HUD")
+    parser.add_argument("--html-only", metavar="SVG",
+                        help="Convert an existing SVG into an HTML5 live wallpaper and exit")
+    parser.add_argument("--palette-name", default="luna",
+                        help="Palette used with --html-only (e.g. eclipse, parchment, arctic)")
     parser.add_argument("--lang", choices=i18n.LANG_CHOICES, default=None, help="UI / CLI language")
     args, _ = parser.parse_known_args()
 
@@ -51,6 +60,21 @@ def main():
 
     if args.lang in i18n.LANG_CHOICES:
         i18n.set_lang(args.lang)
+
+    if args.html_only:
+        from vwg.live_html import export_live_html5
+        src = os.path.expanduser(args.html_only)
+        dst = os.path.splitext(src)[0] + ".html"
+        try:
+            export_live_html5(src, dst, args.palette_name,
+                              os.path.splitext(os.path.basename(src))[0].upper(),
+                              speed=args.html_speed, solar_cycle=not args.no_solar,
+                              show_clock=not args.no_clock)
+        except Exception as exc:
+            print(f"[ERR] HTML5 export failed: {type(exc).__name__}: {exc}", file=sys.stderr)
+            sys.exit(1)
+        print(f"[HTML] {dst}")
+        return
 
     if args.cli or args.auto_wallpaper or not HAS_TK:
         if not HAS_TK and not (args.cli or args.auto_wallpaper):

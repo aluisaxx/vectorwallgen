@@ -1573,12 +1573,10 @@ class Studio2026GUI(tk.Tk):
                     film_grain=opts["film_grain"], neon_glow=opts["neon_glow"],
                     clean_no_hud=opts["clean_no_hud"], stroke_scale=opts["stroke_scale"],
                     symmetry=opts["symmetry"], mood=opts["mood"],
-                chromatic=self.chromatic_var.get()
-            ,
-                scanlines=self.scanlines_var.get()
-            ,
-                vignette=self.vignette_var.get()
-            )
+                    chromatic=self.chromatic_var.get(),
+                    scanlines=self.scanlines_var.get(),
+                    vignette=self.vignette_var.get(),
+                )
             except Exception as exc:
                 self.after(0, self._log, f"[ERR] Render {base_name}: {exc}")
                 return (None, None, None)
@@ -1589,12 +1587,13 @@ class Studio2026GUI(tk.Tk):
                     export_animated_html(svg_path, html_path,
                                          f"{mode_type.upper()} // {name.upper()}",
                                          palette, speed_mult=opts["html_speed"],
-                                         solar_cycle=opts["solar_cycle"], show_clock=opts["show_clock"])
+                                         solar_cycle=opts["solar_cycle"], show_clock=opts["show_clock"],
+                                         subtitle=f"seed {seed} // {tw}x{th}")
                     out_html = html_path
                     if not draft_mode:
                         self.after(0, self._log, tr("log_html", name=base_name))
                 except Exception as exc:
-                    self.after(0, self._log, f"[ERR] HTML {base_name}: {exc}")
+                    self.after(0, self._log, f"[ERR] HTML {base_name}: {type(exc).__name__}: {exc}")
 
             out_png = None
             prev = svg_path

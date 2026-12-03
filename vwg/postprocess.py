@@ -1,6 +1,7 @@
 import math
 import os
 import re
+import sys
 
 
 MOODS = {
@@ -13,10 +14,6 @@ MOODS = {
     "solar-flare": {"tint": "#ff7b00", "opacity": 0.22},
     "crt-amber": {"tint": "#ffaa00", "opacity": 0.24},
 }
-
-
-
-
 
 
 def _sanitize_xml_entities(svg_text: str) -> str:
@@ -36,6 +33,7 @@ def postprocess_svg_file(
     vignette: bool = False,
 ):
     if not os.path.exists(svg_path):
+        print(f"[POSTFX][WARN] SVG not found, skipping post-processing: {svg_path}", file=sys.stderr)
         return
 
     with open(svg_path, "r", encoding="utf-8") as fh:
@@ -185,31 +183,12 @@ def postprocess_svg_file(
         svg = svg.replace("</svg>", "\n".join(overlays_extra) + "\n</svg>", 1)
 
     svg = _sanitize_xml_entities(svg)
-    with open(svg_path, "w", encoding="utf-8") as fh:
+    tmp_path = svg_path + ".tmp"
+    with open(tmp_path, "w", encoding="utf-8") as fh:
         fh.write(svg)
+    os.replace(tmp_path, svg_path)
 
 
-def export_live_html5(svg_path: str, html_path: str, palette: dict, title: str, subtitle: str, speed: float = 1.0):
-    if not os.path.exists(svg_path):
-        return
-    with open(svg_path, "r", encoding="utf-8") as fh:
-        svg_inline = fh.read()
-    dur = max(2.0, 14.0 / max(0.2, float(speed)))
-    html_doc = f"""<!doctype html>
-<html lang="en">
-<head>
-<meta charset="utf-8"/>
-<title>{title} — VectorWallGen Live</title>
-<style>
-  html, body {{ margin:0; padding:0; width:100%; height:100%; overflow:hidden; background:{palette.get("bg_center", "#06080f")}; }}
-  svg {{ width:100vw; height:100vh; display:block; }}
-  .flow-stream {{ stroke-dasharray: 14 10; animation: vwgFlow {dur:.1f}s linear infinite; }}
-  @keyframes vwgFlow {{ to {{ stroke-dashoffset: -240; }} }}
-</style>
-</head>
-<body>{svg_inline}</body>
-</html>"""
-    with open(html_path, "w", encoding="utf-8") as fh:
-        fh.write(html_doc)
-
-export_animated_html = export_live_html5
+# HTML5 live wallpaper export lives in vwg/live_html.py (v10 behaviour restored).
+# Re-exported here so `from .postprocess import export_animated_html` keeps working.
+from .live_html import export_live_html5, export_animated_html, safe_filename  # noqa: E402,F401
