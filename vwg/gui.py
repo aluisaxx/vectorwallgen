@@ -241,6 +241,7 @@ class Studio2026GUI(tk.Tk):
         self.bind("<Control-f>", lambda _e: self._focus_search())
         self.bind("<Control-l>", lambda _e: self._set_ui_theme("sol" if self.ui_theme_name == "luna" else "luna"))
         self.bind("<Escape>", lambda _e: self._exit_variations())
+        self.bind("<Control-E>", lambda _e: self._start_generation(draft_mode=True, explore=True))
         self.bind("<Control-z>", lambda _e: self._undo_redo(False))
         self.bind("<Control-y>", lambda _e: self._undo_redo(True))
         self.bind("<Control-Shift-Z>", lambda _e: self._undo_redo(True))
@@ -1999,9 +2000,11 @@ class Studio2026GUI(tk.Tk):
             self._load_preview_async(it["svg"], it.get("vec"), it.get("grade"))
 
     # ================================================================== generation
-    def _start_generation(self, draft_mode, mobile_pack=False, variations=False):
+    def _start_generation(self, draft_mode, mobile_pack=False, variations=False, explore=False):
         if self.is_busy:
             return
+        if explore:
+            variations = True
         if self.split_var.get() == 0 and not self._monitors:
             self._detect_monitor_layout(quiet=True)
         try:
@@ -2015,7 +2018,7 @@ class Studio2026GUI(tk.Tk):
         self._exit_variations(redraw=False)
         if draft_mode:
             aspect = width / max(1, height)
-            render_w = 1280 if not variations else 960
+            render_w = 1280 if not variations else (640 if explore else 960)
             render_h = max(240, int(round(render_w / aspect)))
         else:
             render_w, render_h = width, height
@@ -2032,13 +2035,15 @@ class Studio2026GUI(tk.Tk):
         self.render_counter += 1
         jobs = []
 
-        def make_job(name, palette, tw, th, job_seed, base_name, dirs, tag=""):
+        def make_job(name, palette, tw, th, job_seed, base_name, dirs, tag="", overrides=None):
             pal_copy = dict(palette)
+            job_fx = dict(fx, **(overrides or {}))
             if signature:
                 pal_copy["label"] = f"{xml_text(signature)} // {pal_copy['name']}"
             job = {
                 "mode_type": mode_type, "gpx": self.gpx_file_path, "seed": job_seed,
-                "width": tw, "height": th, "palette": pal_copy, "fx": fx, "lang": lang,
+                "width": tw, "height": th, "palette": pal_copy, "fx": job_fx, "lang": lang,
+                "overrides": dict(overrides or {}),
                 "svg_path": os.path.join(dirs["svg"], f"{base_name}.svg"),
                 "png_path": os.path.join(dirs["png"], f"{base_name}.png"),
                 "html_path": os.path.join(dirs["html"], f"{base_name}.html"),
@@ -2057,7 +2062,11 @@ class Studio2026GUI(tk.Tk):
         if draft_mode:
             dirs = {k: self._tmpdir for k in ("base", "html", "png", "svg")}
             name, palette = next(iter(selected.items()))
-            if variations:
+            if explore:
+                for i, (s_, ov) in enumerate(self._breed(seed, fx)):
+                    jobs.append(make_job(name, palette, render_w, render_h, s_,
+                                         f"draft-{self.render_counter}-x{i}", dirs, tag=f"var{i}", overrides=ov))
+            elif variations:
                 seeds = [seed] + [random.randint(100000, 999999) for _ in range(3)]
                 for i, s_ in enumerate(seeds):
                     jobs.append(make_job(name, palette, render_w, render_h, s_,
@@ -2086,7 +2095,8 @@ class Studio2026GUI(tk.Tk):
                      h=render_h, seed=seed))
         ctx = {"grade": {k: float(fx.get(k, 0.0)) for k in self._GRADE_KEYS}, "recipe": self._preset_dict(),
                "key": self._base_key(),
-               "draft": draft_mode, "variations": variations, "mode_type": mode_type, "color_mode": color_mode,
+               "draft": draft_mode, "variations": variations, "explore": explore,
+               "mode_type": mode_type, "color_mode": color_mode,
                "seed": seed, "n": len(jobs)}
         threading.Thread(target=self._run_jobs, args=(jobs, ctx), daemon=True).start()
 
@@ -2139,9 +2149,11 @@ class Studio2026GUI(tk.Tk):
         payload = {"results": results, "pil": None, "thumb": None, "variations": []}
         try:
             if ctx["variations"]:
+                overrides = {j["tag"]: j.get("overrides", {}) for j in jobs}
                 for r in results:
                     if r.get("preview") and r["preview"].endswith(".png") and os.path.exists(r["preview"]):
-                        payload["variations"].append((r["seed"], self._decode_preview(r["preview"]), r["preview"]))
+                        payload["variations"].append((r["seed"], self._decode_preview(r["preview"], 1280),
+                                                      r["preview"], overrides.get(r.get("tag"), {})))
             else:
                 main = next((r for r in reversed(results) if r.get("preview") and r.get("tag") != "mobile"), None)
                 if main and main["preview"].endswith(".png"):
@@ -2185,7 +2197,8 @@ class Studio2026GUI(tk.Tk):
             self.variations = payload["variations"]
             self._var_grade = ctx["grade"]
             self._redraw_preview_canvas()
-            self._toast(tr("var_pick"), "info", ms=3000)
+            self._toast(tr("explore_pick") if ctx.get("explore") else tr("var_pick"), "info",
+                        ms=4200 if ctx.get("explore") else 3000)
             return
         main = next((r for r in reversed(results) if r.get("preview") and r.get("tag") != "mobile"), ok[-1])
         self.variations = []
@@ -2246,7 +2259,8 @@ class Studio2026GUI(tk.Tk):
         self._tb_refs = []
         y = ch - 28
         groups = [
-            ("left", [("zoom_1.0", tr("zoom_fit")), ("zoom_1.5", "150%"), ("zoom_2.0", "200%"), ("ab", "A/B")]),
+            ("left", [("zoom_1.0", tr("zoom_fit")), ("zoom_1.5", "150%"), ("zoom_2.0", "200%"), ("ab", "A/B"),
+                      ("explore", tr("act_explore"))]),
             ("right", [("png", tr("act_png")), ("html", tr("act_html")), ("copy", tr("act_copy")),
                        ("wall", tr("act_wall")),
                        ("live", tr("act_live_stop") if self._live_playing else tr("act_live")),
@@ -2294,6 +2308,8 @@ class Studio2026GUI(tk.Tk):
             self._set_zoom(float(key[5:]))
         elif key == "ab":
             self._toggle_compare_ab()
+        elif key == "explore":
+            self._start_generation(draft_mode=True, explore=True)
         elif key == "png":
             self._open_last_file()
         elif key == "html":
@@ -2854,7 +2870,7 @@ class Studio2026GUI(tk.Tk):
         cv = self.preview_canvas
         t = self.t
         n = len(self.variations)
-        cols = 2 if n > 1 else 1
+        cols = 3 if n > 4 else (2 if n > 1 else 1)
         rows = (n + cols - 1) // cols
         gap = 18
         cell_w = (cw - gap * (cols - 1)) / cols
@@ -2863,17 +2879,21 @@ class Studio2026GUI(tk.Tk):
         tw = int(min(cell_w, cell_h * aspect))
         th = int(tw / aspect)
         self._var_rects, self._var_imgs = [], []
-        for i, (seed, img, _path) in enumerate(self.variations):
+        for i, (seed, img, _path, ov) in enumerate(self.variations):
             r, c = divmod(i, cols)
             x = c * (cell_w + gap) + (cell_w - tw) / 2
             y = r * (cell_h + gap) + (cell_h - th) / 2
             tkimg = ImageTk.PhotoImage(_rounded(img.resize((max(8, tw), max(8, th)), _LANCZOS), 14))
             self._var_imgs.append(tkimg)
             cv.create_image(x, y, image=tkimg, anchor="nw", tags="var")
-            chip = rrect(90, 26, 13, with_alpha(t["panel"], 0.9))
+            label = self._mutation_label(seed, ov, parent=(n == 9 and i == 4))
+            lw = int(text_w(cv, label, F(9, "bold", "mono")) + 22)
+            chip = rrect(lw, 26, 13, t["accent"] if (n == 9 and i == 4) else with_alpha(t["panel"], 0.9))
             self._var_imgs.append(chip)
-            cv.create_image(x + 12, y + 12, image=chip, anchor="nw", tags="var")
-            cv.create_text(x + 57, y + 25, text=f"#{seed}", fill=t["fg"], font=F(9, "bold", "mono"), tags="var")
+            cv.create_image(x + 10, y + 10, image=chip, anchor="nw", tags="var")
+            cv.create_text(x + 10 + lw / 2, y + 23, text=label,
+                           fill=contrast_on(t["accent"]) if (n == 9 and i == 4) else t["fg"],
+                           font=F(9, "bold", "mono"), tags="var")
             self._var_rects.append((x, y, x + tw, y + th))
 
     def _draw_empty_state(self, cw, ch):
@@ -2969,17 +2989,70 @@ class Studio2026GUI(tk.Tk):
                 self._redraw_preview_canvas()
 
     def _pick_variation(self, idx):
-        seed, img, path = self.variations[idx]
+        seed, img, path, ov = self.variations[idx]
         self.seed_var.set(str(seed))
+        self._apply_overrides(ov)
         self.variations = []
         self._var_rects = []
         self._log(f"[VAR] seed #{seed}")
         self._shown_rgba = None
         g = getattr(self, "_var_grade", None)
+        if g is not None and "hue_shift" in ov:
+            g = dict(g, hue_shift=ov["hue_shift"])
         self._set_preview(path, img, grade=g)
         self._shown_key = self._base_key()
+        if self._look_job is not None:      # the picked tile already shows these settings
+            self.after_cancel(self._look_job)
+            self._look_job = None
         self._add_history_thumb(self.selected_engine, self.selected_palette, seed, path, img,
                                 vec=getattr(self, "_current_vec", None), grade=g)
+
+    # ---- seed explorer / breeding grid
+    _MUTATE_MOODS = ("neutral", "golden", "nocturne", "aurora", "teal-orange", "rose-dusk", "deep-sea", "ember")
+    _MUTATE_SYMS = ("none", "none", "none", "mirror-x", "quad", "kaleido-6", "kaleido-8")
+
+    def _breed(self, seed, fx):
+        """Parent in the middle of a 3×3 grid; four new seeds and four mutations of the look around it."""
+        rng = random.Random()
+        kids = []
+        for k in range(8):
+            if k % 2 == 0:   # same look, new seed
+                kids.append((rng.randint(100000, 999999), {}))
+                continue
+            ov = {}
+            drive = float(fx.get("sim_drive", SIM_DRIVE_DEFAULT))
+            ov["sim_drive"] = round(min(1.5, max(0.0, drive + rng.choice((-1, 1)) * rng.uniform(0.15, 0.45))), 2)
+            if rng.random() < 0.5:
+                ov["mood"] = rng.choice([m for m in self._MUTATE_MOODS if m != fx.get("mood")])
+            if rng.random() < 0.35:
+                ov["symmetry"] = rng.choice([s for s in self._MUTATE_SYMS if s != fx.get("symmetry")])
+            if rng.random() < 0.4:
+                ov["stroke_scale"] = round(min(2.5, max(0.4, float(fx.get("stroke_scale", 1.0))
+                                                        * rng.uniform(0.7, 1.45))), 1)
+            if rng.random() < 0.3:
+                ov["hue_shift"] = float(rng.choice((-40, -25, 25, 40)))
+            kids.append((seed, ov))
+        return kids[:4] + [(seed, {})] + kids[4:]
+
+    def _mutation_label(self, seed, ov, parent=False):
+        if parent:
+            return f"★ #{seed}"
+        if not ov:
+            return f"#{seed}"
+        bits = [f"drive {ov['sim_drive']:.2f}"] if "sim_drive" in ov else []
+        bits += [ov[k] for k in ("mood", "symmetry") if k in ov]
+        if "stroke_scale" in ov:
+            bits.append(f"{ov['stroke_scale']:.1f}×")
+        if "hue_shift" in ov:
+            bits.append(f"{ov['hue_shift']:+.0f}°")
+        return " · ".join(bits)
+
+    def _apply_overrides(self, ov):
+        varmap = {"sim_drive": self.sim_drive_var, "mood": self.mood_var, "symmetry": self.sym_var,
+                  "stroke_scale": self.stroke_scale_var, "hue_shift": self.grade_vars["hue_shift"]}
+        for k, v in ov.items():
+            if k in varmap:
+                varmap[k].set(v)
 
     def _toggle_compare_ab(self):
         self.compare_ab_mode = not self.compare_ab_mode
