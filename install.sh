@@ -169,7 +169,7 @@ _vectorwallgen_complete() {
     COMPREPLY=()
     cur="${COMP_WORDS[COMP_CWORD]}"
     prev="${COMP_WORDS[COMP_CWORD-1]}"
-    opts="--cli --auto-wallpaper --type --mode --symmetry --mood --width --height --seed --out --gpx --split --signature --monitors --pair --pair-stop --no-svg --no-html --live --live-play --live-stop --live-seconds --live-fps --lang --check --version --help"
+    opts="--cli --auto-wallpaper --type --mode --symmetry --mood --width --height --seed --out --gpx --split --signature --monitors --pair --pair-stop --no-svg --no-html --live --timelapse --live-play --live-stop --live-seconds --live-fps --lang --check --version --help"
     engines="map city world astro circuit abyss orbital quantum mycelium gravity chrono seismo cybernet biolume cymatics topo_classic vortex attractor penrose reaction voronoi flowfield boids lsystem bauhaus ukiyoe opart stained maze spirograph plasma ridge phyllotaxis origami caustics diffraction lorenz3d klein3d iso3d dla lenia escher pulsar girih hilbert lensing engraving julia metatron turbine brutalism magnetosphere sonar feynman kepler_orrery lissajous spiro_guilloche moire hyperbolic torus_knot mobius icosahedron celtic_knot astrolabe_pro cyber_circuit smith_chart"
     palettes="auto all curated all-24 sol midsol midluna luna eclipse blueprint phosphor mars cyberpunk amber arctic volcanic sakura monochrome parchment noir nordic terracotta bauhaus sumie biolume solarized lavender emerald"
     syms="none mirror-x mirror-y quad kaleido-6 kaleido-8 tile-2x2"
@@ -183,6 +183,7 @@ _vectorwallgen_complete() {
         --mood) COMPREPLY=( $(compgen -W "$moods" -- "$cur") ); return 0 ;;
         --lang) COMPREPLY=( $(compgen -W "$langs" -- "$cur") ); return 0 ;;
         --split) COMPREPLY=( $(compgen -W "1 2 3" -- "$cur") ); return 0 ;;
+        --timelapse) COMPREPLY=( $(compgen -W "mp4 gif" -- "$cur") ); return 0 ;;
         --out|--gpx|--live-play) COMPREPLY=( $(compgen -f -- "$cur") ); return 0 ;;
     esac
     COMPREPLY=( $(compgen -W "$opts" -- "$cur") )
@@ -212,6 +213,7 @@ _arguments \
   '--no-svg[Delete source SVG file]' \
   '--no-html[Skip HTML5 live wallpaper]' \
   '--live[Render a seamless video loop and play it as the wallpaper]' \
+  '--timelapse[Also export a time-lapse of the simulation drive]:format:(mp4 gif)' \
   '--live-play[Play a loop video as the wallpaper]:video:_files -g "*.(mp4|gif)"' \
   '--live-stop[Stop the live wallpaper]' \
   '--live-seconds[Loop length in seconds]:seconds:' \
@@ -259,6 +261,9 @@ Stop following the colour scheme.
 .TP
 .BR \-\-live
 With \-\-auto\-wallpaper: render a seamless video loop and play it as an animated wallpaper (mpvpaper, swww or xwinwrap + mpv).
+.TP
+.BR \-\-timelapse " " \fImp4|gif\fR
+With \-\-auto\-wallpaper: also export the simulation drive flowing from 0 to its value.
 .TP
 .BR \-\-live\-play " " \fIVIDEO\fR
 Play an existing loop video as the wallpaper.

@@ -1,4 +1,4 @@
-"""Live animated desktop wallpaper.
+"""Live animated desktop wallpaper and simulation time-lapses.
 
 The HTML5 export animates in a browser, but desktops want a video. This module renders a
 seamless loop of the scene with the same motion the HTML5 viewer uses, encodes it, and plays it
@@ -156,8 +156,17 @@ def _render_frame(task):
                     flows = json.load(fh)
             _WORKER_CACHE.clear()
             _WORKER_CACHE.update(key=key, base=base, flows=flows)
-        svg = frame_svg(_WORKER_CACHE["base"], t, task["loop_s"])
-        flows = _WORKER_CACHE["flows"]
+        if task.get("timelapse"):
+            # time-lapse: the scene stands still while the simulation runs for longer and longer
+            svg = _WORKER_CACHE["base"]
+            if task["strength"] > 0:
+                from .simdrive import simulate_flowmap, svg_size
+                W, H = svg_size(svg)
+                svg, _n = drive_svg_text(svg, simulate_flowmap(W, H, task["seed"], task["mode"], task["strength"]))
+            flows = None
+        else:
+            svg = frame_svg(_WORKER_CACHE["base"], t, task["loop_s"])
+            flows = _WORKER_CACHE["flows"]
         if flows:
             ang = 2.0 * math.pi * t
             if flows["native"]:   # still frame has no drive: start from rest, shimmer, come back
@@ -183,8 +192,6 @@ def render_live_loop(job, out_path, seconds=LIVE_SECONDS, fps=LIVE_FPS, progress
     ``progress(fraction)`` and ``log(text)`` are optional callbacks. Returns
     ``{"ok", "video", "poster", "frames", "secs", "error"}``.
     """
-    from concurrent.futures import ProcessPoolExecutor
-    import multiprocessing
     from .engines_3d_pro import get_all_renderers
     from .simdrive import SIM_DRIVE_DEFAULT, sim_mode_for, simulate_flowmap, svg_size
     from .postprocess import _find_group
@@ -225,41 +232,7 @@ def render_live_loop(job, out_path, seconds=LIVE_SECONDS, fps=LIVE_FPS, progress
         tasks = [{"index": i, "t": i / n, "loop_s": seconds, "base": base_path, "flows": flows_path,
                   "dir": tmp, "palette": job["palette"], "fx": fx, "w": job["width"], "h": job["height"]}
                  for i in range(n)]
-        workers = workers or max(1, min(6, os.cpu_count() or 2))
-        done = 0
-        errors = []
-        try:
-            pool = ProcessPoolExecutor(max_workers=workers, mp_context=multiprocessing.get_context("spawn"))
-        except Exception:
-            pool = None
-        if pool is None:
-            results = map(_render_frame, tasks)
-        else:
-            results = pool.map(_render_frame, tasks, chunksize=max(1, n // (workers * 8)))
-        try:
-            for _i, err in results:
-                done += 1
-                if err:
-                    errors.append(err)
-                if progress:
-                    progress(0.92 * done / n)
-        finally:
-            if pool is not None:
-                pool.shutdown(wait=True)
-        if errors:
-            res["error"] = errors[0]
-            return res
-        os.makedirs(os.path.dirname(os.path.abspath(out_path)) or ".", exist_ok=True)
-        poster = os.path.splitext(out_path)[0] + ".png"
-        shutil.copyfile(os.path.join(tmp, "frame-00000.png"), poster)
-        res["poster"], res["frames"] = poster, n
-        err = encode_video(tmp, fps, out_path)
-        if err:
-            res["error"] = err
-            return res
-        if progress:
-            progress(1.0)
-        res["ok"], res["video"] = True, out_path
+        _run_and_encode(tasks, tmp, fps, out_path, res, progress, workers)
         return res
     except Exception as exc:
         res["error"] = f"{type(exc).__name__}: {exc}"
@@ -269,16 +242,124 @@ def render_live_loop(job, out_path, seconds=LIVE_SECONDS, fps=LIVE_FPS, progress
         shutil.rmtree(tmp, ignore_errors=True)
 
 
-def encode_video(frame_dir, fps, out_path):
+def _run_and_encode(tasks, tmp, fps, out_path, res, progress=None, workers=None, poster_index=0, hold_s=0.0):
+    """Render ``tasks`` on a process pool, then encode. Fills ``res`` in place."""
+    from concurrent.futures import ProcessPoolExecutor
+    import multiprocessing
+    n = len(tasks)
+    workers = workers or max(1, min(6, os.cpu_count() or 2))
+    done = 0
+    errors = []
+    try:
+        pool = ProcessPoolExecutor(max_workers=workers, mp_context=multiprocessing.get_context("spawn"))
+    except Exception:
+        pool = None
+    if pool is None:
+        results = map(_render_frame, tasks)
+    else:
+        results = pool.map(_render_frame, tasks, chunksize=max(1, n // (workers * 8)))
+    try:
+        for _i, err in results:
+            done += 1
+            if err:
+                errors.append(err)
+            if progress:
+                progress(0.92 * done / n)
+    finally:
+        if pool is not None:
+            pool.shutdown(wait=True)
+    if errors:
+        res["error"] = errors[0]
+        return
+    os.makedirs(os.path.dirname(os.path.abspath(out_path)) or ".", exist_ok=True)
+    poster = os.path.splitext(out_path)[0] + ".png"
+    shutil.copyfile(os.path.join(tmp, f"frame-{poster_index:05d}.png"), poster)
+    res["poster"], res["frames"] = poster, n
+    err = encode_video(tmp, fps, out_path, hold_s=hold_s)
+    if err:
+        res["error"] = err
+        return
+    if progress:
+        progress(1.0)
+    res["ok"], res["video"] = True, out_path
+
+
+def render_timelapse(job, out_path, seconds=6.0, fps=24, hold_s=1.5, progress=None, workers=None, log=None):
+    """Time-lapse of the simulation drive: strength 0 -> the job's sim_drive, eased, then held.
+
+    Every frame runs the engine's simulation for longer, so the artwork visibly flows into its
+    final shape. ``out_path`` ending in .gif writes a GIF, anything else an MP4. Returns the same
+    dict as :func:`render_live_loop`.
+    """
+    from .engines_3d_pro import get_all_renderers
+    from .simdrive import SIM_DRIVE_DEFAULT, sim_mode_for
+
+    t0 = time.time()
+    res = {"ok": False, "video": None, "poster": None, "frames": 0, "secs": 0.0, "error": None}
+    say = log or (lambda _m: None)
+    engine = job["mode_type"]
+    mode, gain = sim_mode_for(engine)
+    fx = dict(job.get("fx", {}))
+    target = max(0.0, min(1.5, float(fx.pop("sim_drive", SIM_DRIVE_DEFAULT) or 0.0)))
+    if mode is None:
+        res["error"] = f"{engine} is a native simulation: there is no simulation drive to time-lapse"
+        return res
+    if target <= 0:
+        res["error"] = "simulation drive is 0: raise it to make a time-lapse"
+        return res
+    if not shutil.which("rsvg-convert"):
+        res["error"] = "rsvg-convert is not installed"
+        return res
+    seconds = max(2.0, min(30.0, float(seconds)))
+    fps = max(6, min(30, int(fps)))
+    n = int(round(seconds * fps))
+    tmp = tempfile.mkdtemp(prefix="vwg-lapse-")
+    try:
+        base_path = os.path.join(tmp, "base.svg")
+        get_all_renderers(gpx_path=job.get("gpx", ""))[engine](job["width"], job["height"], job["seed"],
+                                                                job["palette"], base_path)
+        say(f"[LAPSE] {engine}: {n} frames, drive 0 -> {target:.2f} ({mode}), {seconds:.0f} s at {fps} fps")
+        tasks = []
+        for i in range(n):
+            u = i / max(1, n - 1)
+            e = u * u * (3 - 2 * u)            # smoothstep: starts and lands gently
+            tasks.append({"index": i, "t": u, "timelapse": True, "strength": target * gain * e, "mode": mode,
+                          "seed": job["seed"], "loop_s": seconds, "base": base_path, "flows": None, "dir": tmp,
+                          "palette": job["palette"], "fx": fx, "w": job["width"], "h": job["height"]})
+        _run_and_encode(tasks, tmp, fps, out_path, res, progress, workers, poster_index=n - 1, hold_s=hold_s)
+        return res
+    except Exception as exc:
+        res["error"] = f"{type(exc).__name__}: {exc}"
+        return res
+    finally:
+        res["secs"] = time.time() - t0
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def encode_video(frame_dir, fps, out_path, hold_s=0.0):
     """Encode frame-%05d.png to H.264 MP4 (or an animated GIF if the path ends in .gif). Returns an error or None."""
     pattern = os.path.join(frame_dir, "frame-%05d.png")
     if out_path.lower().endswith(".gif") or not shutil.which("ffmpeg"):
         if not out_path.lower().endswith(".gif"):
             return "ffmpeg is not installed (needed for MP4); export a .gif instead"
-        return _encode_gif(frame_dir, fps, out_path)
+        if shutil.which("ffmpeg"):   # one shared palette: far smaller and steadier than per-frame
+            vf = "split[a][b];[a]palettegen=stats_mode=diff[p];[b][p]paletteuse=dither=sierra2_4a"
+            if hold_s > 0:
+                vf = f"tpad=stop_mode=clone:stop_duration={hold_s:.2f}," + vf
+            try:
+                subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-framerate", str(fps), "-i", pattern,
+                                "-vf", vf, "-loop", "0", out_path], check=True, stdout=subprocess.PIPE,
+                               stderr=subprocess.PIPE, text=True, timeout=900)
+                return None
+            except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
+                pass
+        return _encode_gif(frame_dir, fps, out_path, hold_s)
+    vf = "pad=ceil(iw/2)*2:ceil(ih/2)*2"
+    if hold_s > 0:
+        vf += f",tpad=stop_mode=clone:stop_duration={hold_s:.2f}"
     cmd = ["ffmpeg", "-y", "-loglevel", "error", "-framerate", str(fps), "-i", pattern,
            "-c:v", "libx264", "-preset", "medium", "-crf", "20", "-pix_fmt", "yuv420p",
-           "-vf", "pad=ceil(iw/2)*2:ceil(ih/2)*2", "-movflags", "+faststart", out_path]
+           "-vf", vf, "-movflags", "+faststart", out_path]
     try:
         subprocess.run(cmd, check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=900)
     except subprocess.CalledProcessError as err:
@@ -288,7 +369,7 @@ def encode_video(frame_dir, fps, out_path):
     return None
 
 
-def _encode_gif(frame_dir, fps, out_path):
+def _encode_gif(frame_dir, fps, out_path, hold_s=0.0):
     try:
         from PIL import Image
     except ImportError:
@@ -297,7 +378,9 @@ def _encode_gif(frame_dir, fps, out_path):
     frames = [Image.open(os.path.join(frame_dir, f)).convert("RGB").quantize(256) for f in names]
     if not frames:
         return "no frames"
-    frames[0].save(out_path, save_all=True, append_images=frames[1:], duration=int(round(1000 / fps)),
+    durations = [int(round(1000 / fps))] * len(frames)
+    durations[-1] += int(hold_s * 1000)
+    frames[0].save(out_path, save_all=True, append_images=frames[1:], duration=durations,
                    loop=0, optimize=False, disposal=1)
     return None
 

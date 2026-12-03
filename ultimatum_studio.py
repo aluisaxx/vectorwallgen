@@ -80,6 +80,8 @@ def main():
                       help="With --auto-wallpaper: render a seamless video loop and play it as the wallpaper")
     live.add_argument("--live-seconds", type=float, default=18.0, help="Loop length in seconds (4-60)")
     live.add_argument("--live-fps", type=int, default=15, help="Loop frame rate (6-30)")
+    live.add_argument("--timelapse", choices=("mp4", "gif"),
+                      help="With --auto-wallpaper: also export the simulation drive flowing from 0 to its value")
     live.add_argument("--live-play", metavar="VIDEO", help="Play an existing loop video as the wallpaper and exit")
     live.add_argument("--live-stop", action="store_true", help="Stop the live wallpaper and exit")
     parser.add_argument("--palette-name", default="luna",

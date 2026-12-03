@@ -33,7 +33,8 @@ from .render_worker import render_job, quick_job, get_pool, warm_up_pool, shutdo
 from .simdrive import SIM_DRIVE_DEFAULT, sim_mode_for
 from .monitors import describe, detect_monitors, set_span_wallpaper, span_size
 from .themepair import pair_for, apply_theme_pair as themepair_apply, stop_theme_pair as themepair_stop
-from .livewall import live_size, live_status, render_live_loop, start_live_wallpaper, stop_live_wallpaper
+from .livewall import (live_size, live_status, render_live_loop, render_timelapse, start_live_wallpaper,
+                       stop_live_wallpaper)
 from .system_io import (read_png_preset, write_png_preset, ensure_output_subdirs, resolve_output_suffix,
                         install_systemd_diurnal_timer, remove_systemd_diurnal_timer, is_systemd_timer_active, set_linux_wallpaper,
                         copy_png_to_clipboard)
@@ -715,6 +716,13 @@ class Studio2026GUI(tk.Tk):
                                      justify="left", wraplength=INSPECTOR_W - 80)
         self.sim_hint_lbl.pack(fill="x", pady=(8, 0))
         self._update_sim_hint()
+        row = tk.Frame(card, bg=t["card"])
+        row.pack(fill="x", pady=(10, 0))
+        Button(row, tr("btn_timelapse"), icon="⏵", variant="tonal", height=32, font=F(9),
+               command=lambda: self._render_timelapse("mp4"), tip=lambda: tr("tip_timelapse")).pack(side="left",
+                                                                                                   padx=(0, 8))
+        Button(row, "GIF", variant="outline", height=32, font=F(9),
+               command=lambda: self._render_timelapse("gif"), tip=lambda: tr("tip_timelapse")).pack(side="left")
 
         card = self._card(page, "card_sym")
         syms = [("none", "sym_none"), ("mirror-x", "sym_mx"), ("mirror-y", "sym_my"), ("quad", "sym_quad"),
@@ -1808,6 +1816,66 @@ class Studio2026GUI(tk.Tk):
             self._post(self._on_live_done, res, play, grade)
         grade = {k: float(job["fx"].get(k, 0.0)) for k in self._GRADE_KEYS}
         threading.Thread(target=work, daemon=True).start()
+
+    def _render_timelapse(self, fmt="mp4"):
+        """Export the simulation drive flowing from 0 to its current value as an MP4 or GIF."""
+        if self.is_busy:
+            return
+        mode, _g = sim_mode_for(self.selected_engine)
+        if mode is None or float(self.sim_drive_var.get()) <= 0:
+            self._toast(tr("toast_lapse_none"), "err", ms=3200)
+            return
+        try:
+            width, height, seed = int(self.width_var.get()), int(self.height_var.get()), int(self.seed_var.get())
+            if width <= 0 or height <= 0 or seed <= 0:
+                raise ValueError
+        except ValueError:
+            messagebox.showerror(tr("err_bad_dims_title"), tr("err_bad_dims_msg"))
+            return
+        self._exit_variations(redraw=False)
+        name, palette = next(iter(self._selected_palettes().items()))
+        palette = dict(palette)
+        signature = self.sig_var.get().strip()
+        if signature:
+            palette["label"] = f"{xml_text(signature)} // {palette['name']}"
+        lw, lh = live_size(width, height, cap=1920 if fmt == "mp4" else 960)
+        mode_type = self.selected_engine
+        job = {"mode_type": mode_type, "gpx": self.gpx_file_path, "seed": seed, "width": lw, "height": lh,
+               "palette": palette, "fx": self._collect_fx()}
+        dirs = ensure_output_subdirs(os.path.expanduser(self.out_var.get().strip()))
+        out = os.path.join(dirs["base"], "timelapse", f"{series_prefix(mode_type)}-{mode_type}-{name}-{seed}.{fmt}")
+        self.is_busy = True
+        self._busy_t0 = time.perf_counter()
+        for b in (self.btn_draft, self.btn_pack, self.btn_render, self.btn_variations):
+            b.set_state("disabled")
+        self._set_status(tr("status_lapse"), self.t["accent"])
+        self._progress_val = 0.0
+        self._start_busy_overlay()
+        if self._busy is not None:
+            self._busy["live"] = True
+        self._refresh_actions()
+
+        def work():
+            res = render_timelapse(job, out, fps=24 if fmt == "mp4" else 15,
+                                   progress=lambda v: self._post(self._set_progress, v),
+                                   log=lambda m: self._post(self._log, m))
+            self._post(self._on_lapse_done, res)
+        threading.Thread(target=work, daemon=True).start()
+
+    def _on_lapse_done(self, res):
+        self.is_busy = False
+        self._progress_val = 1.0
+        for b in (self.btn_draft, self.btn_pack, self.btn_render, self.btn_variations):
+            b.set_state("normal")
+        self._stop_busy_overlay()
+        self._set_status(tr("status_ready2"), self.t["ok"])
+        if res["ok"]:
+            self._log(f"[LAPSE] {res['video']} ({res['frames']} frames, {res['secs']:.0f} s)")
+            self._toast(tr("toast_lapse", name=os.path.basename(res["video"])), "ok", ms=3200)
+        else:
+            self._log(f"[ERR] Time-lapse: {res['error']}")
+            self._toast(tr("toast_live_err"), "err")
+        self._refresh_actions()
 
     def _on_live_done(self, res, play, grade=None):
         self.is_busy = False
@@ -3112,7 +3180,7 @@ class Studio2026GUI(tk.Tk):
             cv.create_image(cx + rad * math_cos(ang), ry + rad * math_sin(ang), image=dot, tags="busy")
         pct = f"{int(self._progress_shown * 100)}%" if self._progress_shown > 0.01 else "◈"
         cv.create_text(cx, ry, text=pct, fill=t["fg"], font=F(13, "bold"), tags="busy")
-        cv.create_text(cx, cy + 50, text=tr("status_live") if b.get("live") else tr("status_rendering2"), fill=t["fg"], font=F(12, "bold"), tags="busy")
+        cv.create_text(cx, cy + 50, text=self._status_text if b.get("live") else tr("status_rendering2"), fill=t["fg"], font=F(12, "bold"), tags="busy")
         mode, _g = sim_mode_for(self.selected_engine)
         cv.create_text(cx, cy + 72, text=f"{self.selected_engine}  ·  sim {mode or 'native'}  ·  "
                                          f"{now - self._busy_t0:4.1f}s",

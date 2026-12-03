@@ -164,6 +164,18 @@ def run_cli_mode(args):
         except subprocess.CalledProcessError as err:
             print(f"  [ERR] rsvg-convert: {(err.stderr or '').strip()}", file=sys.stderr)
 
+    if getattr(args, "timelapse", None) and last_job:
+        from .livewall import render_timelapse, live_size
+        fmt = args.timelapse
+        tw, th = live_size(width, height, cap=1920 if fmt == "mp4" else 960)
+        lapse = os.path.join(dirs["base"], "timelapse", f"{last_job['base_name']}.{fmt}")
+        res = render_timelapse(dict(last_job, width=tw, height=th), lapse, fps=24 if fmt == "mp4" else 15,
+                               log=lambda m: print(f"  {m}"))
+        if res["ok"]:
+            print(f"  [LAPSE] {lapse}  ({res['frames']} frames, {res['secs']:.0f} s)")
+        else:
+            print(f"  [ERR] Time-lapse: {res['error']}", file=sys.stderr)
+
     if args.auto_wallpaper and pair_keys and all(k in pngs for k in pair_keys):
         from .themepair import apply_theme_pair
         try:
