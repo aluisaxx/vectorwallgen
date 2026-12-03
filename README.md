@@ -98,6 +98,8 @@ vectorwallgen/
     ├── themepair.py          # Light/dark wallpaper pairs following the system colour scheme
     ├── livewall.py           # Live animated desktop wallpaper: seamless video loops + mpvpaper/swww/xwinwrap players
     ├── engines_v163.py       # v16.3 simulations: hydraulic erosion, phase-field crystal growth, iron filings
+    ├── raster.py             # SVG -> PNG: rsvg-convert, or librsvg in-process through PyGObject
+    ├── sandbox.py            # Flatpak support: host tool bridge, wallpaper portal fallback, autostart paths
     ├── system_io.py          # Wayland/X11 wallpaper setters, multi-monitor split, systemd timer & PNG recipes
     ├── engines_sci.py        # Scientific, cartographic, and engineering engines (SCI)
     ├── engines_art.py        # Generative art and physics simulation engines (ART)
@@ -120,6 +122,20 @@ chmod +x install.sh
 ./install.sh --install
 vectorwallgen
 ```
+
+### Flatpak
+
+The manifest is in `packaging/flatpak/`. It builds on the GNOME 49 runtime and bundles Tk, numpy, Pillow and ffmpeg (for live wallpapers and time-lapses).
+
+```bash
+flatpak install --user flathub org.gnome.Platform//49 org.gnome.Sdk//49
+flatpak-builder --user --install --force-clean build-dir packaging/flatpak/io.github.aluisaxx.VectorWallGen.yml
+flatpak run io.github.aluisaxx.VectorWallGen
+```
+
+To get one file you can share: `flatpak-builder --repo=repo --force-clean build-dir packaging/flatpak/io.github.aluisaxx.VectorWallGen.yml && flatpak build-bundle repo VectorWallGen.flatpak io.github.aluisaxx.VectorWallGen`.
+
+Inside the sandbox, VectorWallGen runs the desktop's own wallpaper tools (`gsettings`, `qdbus`, `swww`, `hyprctl`, `swaybg`, `feh`, `mpvpaper`, ...) on the host through `flatpak-spawn --host`, so every desktop works as in a normal install. If you remove that permission (`org.freedesktop.Flatpak`, for example with Flatseal), the app falls back to the XDG wallpaper portal (GNOME, KDE). Wallpapers are saved in `~/Pictures`. Autostart entries and the daily timer start the app with `flatpak run`. `--check` shows the sandbox state.
 
 ## Live animated wallpaper
 

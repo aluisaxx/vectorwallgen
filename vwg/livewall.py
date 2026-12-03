@@ -35,8 +35,8 @@ LIVE_SECONDS = 18.0      # one loop; 18 s is the period of the HTML5 dash flow
 LIVE_FPS = 15
 _STATE_DIR = os.path.join(os.environ.get("XDG_CACHE_HOME", os.path.expanduser("~/.cache")), "vectorwallgen")
 _STATE = os.path.join(_STATE_DIR, "live-wallpaper.json")
-_AUTOSTART = os.path.join(os.environ.get("XDG_CONFIG_HOME", os.path.expanduser("~/.config")),
-                          "autostart", "vectorwallgen-live.desktop")
+from .sandbox import IN_FLATPAK, host_config_dir, launch_command
+_AUTOSTART = os.path.join(host_config_dir(), "autostart", "vectorwallgen-live.desktop")
 
 
 # ----------------------------------------------------------------------------- frame building
@@ -177,9 +177,8 @@ def _render_frame(task):
         frame = os.path.join(task["dir"], f"frame-{i:05d}")
         write_svg(frame + ".svg", svg)
         postprocess_svg_file(frame + ".svg", palette=task["palette"], **task["fx"])
-        subprocess.run(["rsvg-convert", "--unlimited", "-w", str(task["w"]), "-h", str(task["h"]),
-                        frame + ".svg", "-o", frame + ".png"],
-                       check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=240)
+        from .raster import rasterize
+        rasterize(frame + ".svg", frame + ".png", task["w"], task["h"], timeout=240)
         os.remove(frame + ".svg")
         return i, None
     except Exception as exc:  # reported back, never raised across the pool
@@ -199,7 +198,8 @@ def render_live_loop(job, out_path, seconds=LIVE_SECONDS, fps=LIVE_FPS, progress
     t0 = time.time()
     res = {"ok": False, "video": None, "poster": None, "frames": 0, "secs": 0.0, "error": None}
     say = log or (lambda _m: None)
-    if not shutil.which("rsvg-convert"):
+    from .raster import available as _raster_ok
+    if not _raster_ok():
         res["error"] = "rsvg-convert is not installed"
         return res
     seconds = max(4.0, min(60.0, float(seconds)))
@@ -307,7 +307,8 @@ def render_timelapse(job, out_path, seconds=6.0, fps=24, hold_s=1.5, progress=No
     if target <= 0:
         res["error"] = "simulation drive is 0: raise it to make a time-lapse"
         return res
-    if not shutil.which("rsvg-convert"):
+    from .raster import available as _raster_ok
+    if not _raster_ok():
         res["error"] = "rsvg-convert is not installed"
         return res
     seconds = max(2.0, min(30.0, float(seconds)))
@@ -473,6 +474,11 @@ def stop_live_wallpaper(keep_autostart=False):
             except OSError:
                 pass
         stopped = True
+    elif IN_FLATPAK and st.get("backend") in ("mpvpaper", "xwinwrap"):
+        # started by an earlier run of the sandbox: its pid is gone, the host player is not
+        subprocess.run(["pkill", "-x", st["backend"]], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                       check=False)
+        stopped = True
     try:
         os.remove(_STATE)
     except OSError:
@@ -549,11 +555,10 @@ def set_autostart(video):
         except OSError:
             pass
         return
-    script = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "ultimatum_studio.py"))
     os.makedirs(os.path.dirname(_AUTOSTART), exist_ok=True)
     with open(_AUTOSTART, "w", encoding="utf-8") as fh:
         fh.write("[Desktop Entry]\nType=Application\nName=VectorWallGen live wallpaper\n"
-                 f"Exec=/usr/bin/env python3 \"{script}\" --live-play \"{video}\"\n"
+                 f"Exec={launch_command()} --live-play \"{video}\"\n"
                  "X-GNOME-Autostart-enabled=true\nNoDisplay=true\n")
 
 

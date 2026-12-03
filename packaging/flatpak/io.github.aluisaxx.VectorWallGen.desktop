@@ -1,0 +1,14 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=VectorWallGen
+GenericName=Procedural Wallpaper Generator
+GenericName[pl]=Generator proceduralnych tapet
+Comment=Scientific and artistic wallpapers from 79 simulations and generators
+Comment[pl]=Naukowe i artystyczne tapety z 79 symulacji i generatorow
+Exec=vectorwallgen
+Icon=io.github.aluisaxx.VectorWallGen
+Terminal=false
+Categories=Graphics;2DGraphics;VectorGraphics;
+Keywords=wallpaper;5k;generator;svg;fractal;simulation;wayland;
+StartupWMClass=Vectorwallgen

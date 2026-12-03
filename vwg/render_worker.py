@@ -22,6 +22,7 @@ def render_job(job: dict) -> dict:
     from .postprocess import postprocess_svg_file, export_animated_html
     from .simdrive import drive_svg, SIM_DRIVE_DEFAULT
     from .system_io import split_panorama_png
+    from .raster import rasterize
 
     if job.get("lang") in i18n.LANG_CHOICES:
         i18n.set_lang(job["lang"])
@@ -60,9 +61,7 @@ def render_job(job: dict) -> dict:
     # Drafts rasterise at 2x so zooming the preview stays crisp; finals at full size.
     rw, rh = (job.get("raster_w", tw), job.get("raster_h", th))
     try:
-        subprocess.run(["rsvg-convert", "--unlimited", "-w", str(rw), "-h", str(rh), svg_path, "-o", png_path],
-                       check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
-                       timeout=job.get("timeout", 240))
+        rasterize(svg_path, png_path, rw, rh, timeout=job.get("timeout", 240))
         res["preview"] = png_path
         if draft:
             logs.append(tr("log_draft_ok", w=tw, h=th))
@@ -109,6 +108,7 @@ def quick_job(job: dict) -> dict:
     from .postprocess import postprocess_svg_file
     from .simdrive import SIM_DRIVE_DEFAULT, sim_mode_for, simulate_flowmap, drive_svg_text, svg_size
     from .composer import write_svg
+    from .raster import rasterize
 
     t0 = time.time()
     res = {"ok": False, "png": None, "svg": None, "secs": 0.0, "error": None, "token": job.get("token")}
@@ -136,9 +136,7 @@ def quick_job(job: dict) -> dict:
             svg, _n = drive_svg_text(svg, flow)
         write_svg(svg_path, svg)
         postprocess_svg_file(svg_path, palette=job["palette"], **fx)
-        subprocess.run(["rsvg-convert", "--unlimited", "-w", str(job["raster_w"]), "-h", str(job["raster_h"]),
-                        svg_path, "-o", png_path], check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                       text=True, timeout=120)
+        rasterize(svg_path, png_path, job["raster_w"], job["raster_h"], timeout=120)
         res.update(ok=True, png=png_path, svg=svg_path)
     except Exception as exc:
         res["error"] = f"{type(exc).__name__}: {exc}"

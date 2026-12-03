@@ -141,11 +141,8 @@ def run_cli_mode(args):
                       file=sys.stderr)
 
         try:
-            subprocess.run(
-                ["rsvg-convert", "--unlimited", "-w", str(width), "-h", str(height),
-                 svg_path, "-o", png_path],
-                check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                text=True, timeout=180)
+            from .raster import rasterize
+            rasterize(svg_path, png_path, width, height, timeout=180)
             print(f"  [PNG]  {png_path}")
             last_png = png_path
             pngs[name] = png_path

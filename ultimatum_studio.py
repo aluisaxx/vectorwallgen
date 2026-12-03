@@ -88,6 +88,8 @@ def main():
                         help="Palette used with --html-only (e.g. eclipse, parchment, arctic)")
     parser.add_argument("--lang", choices=i18n.LANG_CHOICES, default=None, help="UI / CLI language")
     args, _ = parser.parse_known_args()
+    from vwg.sandbox import setup_host_tools
+    setup_host_tools()   # inside a Flatpak: run desktop tools (gsettings, swww, ...) on the host
 
     if args.version:
         print(f"VectorWallGen v{APP_VERSION}")

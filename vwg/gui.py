@@ -29,6 +29,7 @@ from .palettes import (build_unified_palettes, build_custom_palette, SMART_PAIRI
                        PALETTE_CATALOG)
 from .catalog import ENGINES_CATALOG, series_prefix
 from .composer import xml_text
+from .raster import rasterize
 from .render_worker import render_job, quick_job, get_pool, warm_up_pool, shutdown_pool
 from .simdrive import SIM_DRIVE_DEFAULT, sim_mode_for
 from .monitors import describe, detect_monitors, set_span_wallpaper, span_size
@@ -2372,8 +2373,7 @@ class Studio2026GUI(tk.Tk):
         try:
             if source.endswith(".svg"):
                 tmp = os.path.join(self._tmpdir, "canvas_fit.png")
-                subprocess.run(["rsvg-convert", "--unlimited", "-w", "1600", source, "-o", tmp], check=True,
-                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=30)
+                rasterize(source, tmp, 1600, timeout=30)
                 return Image.open(tmp).convert("RGB")
             return self._decode_preview(source)
         except Exception:
@@ -2825,8 +2825,7 @@ class Studio2026GUI(tk.Tk):
             tmp = os.path.join(self._tmpdir, f"sharp-{os.getpid()}-{need}.png")
             img = None
             try:
-                subprocess.run(["rsvg-convert", "--unlimited", "-w", str(need), vec, "-o", tmp], check=True,
-                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=120)
+                rasterize(vec, tmp, need, timeout=120)
                 img = Image.open(tmp).convert("RGB")
                 os.remove(tmp)
             except Exception:

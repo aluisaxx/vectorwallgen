@@ -24,8 +24,8 @@ PAIRS = {"sol": "luna", "midsol": "midluna", "parchment": "noir", "arctic": "blu
 
 _STATE_DIR = os.path.join(os.environ.get("XDG_CACHE_HOME", os.path.expanduser("~/.cache")), "vectorwallgen")
 _STATE = os.path.join(_STATE_DIR, "theme-pair.json")
-_AUTOSTART = os.path.join(os.environ.get("XDG_CONFIG_HOME", os.path.expanduser("~/.config")),
-                          "autostart", "vectorwallgen-theme-pair.desktop")
+from .sandbox import host_config_dir, launch_command
+_AUTOSTART = os.path.join(host_config_dir(), "autostart", "vectorwallgen-theme-pair.desktop")
 _KDE_PKG_ROOT = os.path.join(os.environ.get("XDG_DATA_HOME", os.path.expanduser("~/.local/share")), "wallpapers")
 
 
@@ -179,7 +179,7 @@ def apply_theme_pair(light, dark, watch=True):
     os.makedirs(os.path.dirname(_AUTOSTART), exist_ok=True)
     with open(_AUTOSTART, "w", encoding="utf-8") as fh:
         fh.write("[Desktop Entry]\nType=Application\nName=VectorWallGen light/dark wallpaper\n"
-                 f"Exec=/usr/bin/env python3 \"{script}\" --pair-watch \"{light}\" \"{dark}\"\n"
+                 f"Exec={launch_command()} --pair-watch \"{light}\" \"{dark}\"\n"
                  "X-GNOME-Autostart-enabled=true\nNoDisplay=true\n")
     return "watcher (follows the colour scheme)"
 

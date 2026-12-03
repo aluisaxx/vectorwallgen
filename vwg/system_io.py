@@ -76,9 +76,9 @@ def split_panorama_png(png_path: str, cols: int) -> list:
 
 def install_systemd_diurnal_timer(engine: str, width: int, height: int, out_dir: str,
                                   symmetry: str = "none", mood: str = "neutral"):
-    sys_dir = os.path.expanduser("~/.config/systemd/user")
+    from .sandbox import host_config_dir, launch_command
+    sys_dir = os.path.join(host_config_dir(), "systemd", "user")
     os.makedirs(sys_dir, exist_ok=True)
-    script_path = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "ultimatum_studio.py"))
     service_path = os.path.join(sys_dir, "vectorwallgen-auto.service")
     timer_path = os.path.join(sys_dir, "vectorwallgen-auto.timer")
 
@@ -87,7 +87,7 @@ def install_systemd_diurnal_timer(engine: str, width: int, height: int, out_dir:
         "Description=VectorWallGen Diurnal Procedural Wallpaper Update\n\n"
         "[Service]\n"
         "Type=oneshot\n"
-        f"ExecStart=/usr/bin/env python3 \"{script_path}\" --auto-wallpaper "
+        f"ExecStart={launch_command()} --auto-wallpaper "
         f"--type {engine} --mode auto --symmetry {symmetry} --mood {mood} "
         f"--width {width} --height {height} --out \"{out_dir}\" --no-html\n"
     )
@@ -132,8 +132,17 @@ def _live_player() -> str:
         return f"? ({exc})"
 
 
+def _sandbox_line() -> str:
+    try:
+        from .sandbox import describe
+        return describe()
+    except Exception as exc:
+        return f"? ({exc})"
+
+
 def run_environment_diagnostics() -> str:
-    rsvg = shutil.which("rsvg-convert") or "MISSING"
+    from .raster import backend as _raster_backend
+    rsvg = shutil.which("rsvg-convert") or _raster_backend() or "MISSING"
     wl_copy = shutil.which("wl-copy") or shutil.which("xclip") or "MISSING"
     de = os.environ.get("XDG_CURRENT_DESKTOP", "unknown")
     session = os.environ.get("XDG_SESSION_TYPE", "unknown")
@@ -148,6 +157,7 @@ def run_environment_diagnostics() -> str:
         f"  Clipboard CLI: {wl_copy}",
         f"  ffmpeg (live): {shutil.which('ffmpeg') or 'MISSING'}",
         f"  Live player:   {_live_player()}",
+        f"  Sandbox:       {_sandbox_line()}",
     ]
     return "\n".join(lines)
 
@@ -157,6 +167,14 @@ def set_linux_wallpaper(png_path: str):
     abs_path = os.path.abspath(png_path)
     uri = f"file://{abs_path}"
     de = os.environ.get("XDG_CURRENT_DESKTOP", "").lower()
+
+    from .sandbox import IN_FLATPAK, host_available, portal_set_wallpaper
+    if IN_FLATPAK and not host_available():
+        # sandbox without host access: the desktop portal is the only way out
+        if portal_set_wallpaper(abs_path):
+            return
+        raise RuntimeError("The wallpaper portal refused the request. Allow host access "
+                           "(org.freedesktop.Flatpak) for this app, e.g. with Flatseal.")
 
     if "hyprland" in de or os.environ.get("HYPRLAND_INSTANCE_SIGNATURE"):
         if shutil.which("swww"):

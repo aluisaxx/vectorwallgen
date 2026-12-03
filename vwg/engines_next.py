@@ -626,25 +626,38 @@ def gen_circle_pack(W, H, seed, pal, out_svg):
     grid = {}
     circles = []
     pad = 2.2 * sc
+    cell_arrays = {}   # numpy copies of crowded cells, rebuilt when a circle is added
 
     def max_radius(x, y):
         best = min(x - c.x0, c.x0 + c.cw - x, y - c.y0, c.y0 + c.ch - y, rmax)
         ci, cj = int(x / cell), int(y / cell)
         for dj in (-1, 0, 1):
             for di in (-1, 0, 1):
-                for (ox, oy, orr) in grid.get((ci + di, cj + dj), ()):
-                    best = min(best, math.hypot(ox - x, oy - y) - orr - pad)
-                    if best < rmin:
-                        return best
+                cell_items = grid.get((ci + di, cj + dj))
+                if not cell_items:
+                    continue
+                if HAS_NUMPY and len(cell_items) > 24:
+                    arr = cell_arrays.get((ci + di, cj + dj))
+                    if arr is None or len(arr) != len(cell_items):
+                        arr = cell_arrays[(ci + di, cj + dj)] = np.array(cell_items)
+                    best = min(best, float((np.hypot(arr[:, 0] - x, arr[:, 1] - y) - arr[:, 2]).min()) - pad)
+                else:
+                    for (ox, oy, orr) in cell_items:
+                        best = min(best, math.hypot(ox - x, oy - y) - orr - pad)
+                if best < rmin:
+                    return best
         return best
 
     attempts = 26000
     for k in range(attempts):
         x = rng.uniform(c.x0, c.x0 + c.cw)
         y = rng.uniform(c.y0, c.y0 + c.ch)
+        r = max_radius(x, y)
+        if r < rmin:   # rejected before the (costly) noise lookup; same result, same RNG stream
+            continue
         n = fbm_2d(x / c.cw * 2.2, y / c.ch * 2.2, seed, 3)
         cap = rmin + (rmax - rmin) * max(0.05, n - 0.25) ** 1.4 * (1.0 - k / attempts * 0.7)
-        r = min(max_radius(x, y), cap)
+        r = min(r, cap)
         if r < rmin:
             continue
         circles.append((x, y, r, n))

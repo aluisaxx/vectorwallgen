@@ -228,6 +228,44 @@ def _ensure_xlink(svg: str) -> str:
     return svg
 
 
+_LEAF_RE = re.compile(r'<(line|circle|path|rect|polygon|polyline|ellipse)\b([^>]*?)/>')
+_OPACITY_RE = re.compile(r'\sopacity="([0-9.]+)"')
+
+
+def _flatten_leaf_opacity(svg: str) -> str:
+    """Turn ``opacity`` on single shapes into ``fill-opacity`` / ``stroke-opacity``.
+
+    rsvg-convert renders every element with ``opacity`` into its own offscreen surface, which made
+    engines with thousands of translucent shapes up to 17x slower to rasterise. For a shape that is
+    only stroked or only filled the result is the same. Pulsing shapes (whose opacity the live views
+    animate) and shapes with an id, style or filter are left alone.
+    """
+    def fix(m):
+        tag, attrs = m.group(1), m.group(2)
+        om = _OPACITY_RE.search(attrs)
+        if not om or "pulse" in attrs or any(k in attrs for k in (" id=", " style=", " filter=")):
+            return m.group(0)
+        fm = re.search(r'\sfill="([^"]*)"', attrs)
+        sm = re.search(r'\sstroke="([^"]*)"', attrs)
+        stroke_only = tag == "line" or (fm is not None and fm.group(1) == "none")
+        fill_only = fm is not None and fm.group(1) != "none" and (sm is None or sm.group(1) == "none")
+        if not (stroke_only or fill_only):
+            return m.group(0)
+        try:
+            o = float(om.group(1))
+        except ValueError:
+            return m.group(0)
+        a = attrs[:om.start()] + attrs[om.end():]
+        for key in ("fill-opacity", "stroke-opacity"):
+            km = re.search(r'\s%s="([0-9.]+)"' % key, a)
+            if km:
+                a = a[:km.start()] + ' %s="%.3g"' % (key, float(km.group(1)) * o) + a[km.end():]
+            else:
+                a += ' %s="%.3g"' % (key, o)
+        return f"<{tag}{a}/>"
+    return _LEAF_RE.sub(fix, svg)
+
+
 def postprocess_svg_file(svg_path: str, palette: dict = None, **fx):
     """Apply symmetry, stage optics, colour grade and overlays to an SVG in place.
 
@@ -390,6 +428,7 @@ def postprocess_svg_file(svg_path: str, palette: dict = None, **fx):
     if overlays_extra:
         svg = _replace_last(svg, "</svg>", '<g id="vwg-overlays">' + "\n".join(overlays_extra) + "</g>\n</svg>")
 
+    svg = _flatten_leaf_opacity(svg)
     svg = _sanitize_xml_entities(svg)
     tmp_path = svg_path + ".tmp"
     with open(tmp_path, "w", encoding="utf-8") as fh:
