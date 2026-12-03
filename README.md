@@ -29,6 +29,7 @@ Procedural 5K/8K vector and live HTML5 wallpaper studio for Linux. Generates cri
 
 - **Live animated wallpaper.** The new **Live** button on the stage (and `--live` on the command line) renders the current scene as a seamless video loop and plays it behind your desktop icons. See [Live animated wallpaper](#live-animated-wallpaper).
 - **Live preview while you drag.** Simulation drive, stroke width, symmetry, mood and every FX toggle now re-render the picture on the stage as you change them, without the render overlay. The engine's raw design is cached, so only the simulation drive, post-processing and rasterisation run again, and changes made during a render are merged into the next one. (Colour grading was already live.)
+- **Real multi-monitor spans.** The new **Auto** choice next to 1×/2×/3× (and `--monitors` on the command line) detects your monitor layout (Hyprland, Sway, KDE Plasma, or RandR/xrandr on X11 and XWayland), sizes the canvas to the whole layout and cuts the panorama along the real monitor rectangles, so the picture runs continuously across screens of different sizes, rotations and offsets. **Set wallpaper** then gives every monitor its own slice (KDE per screen, swww/hyprpaper/swaybg per output, feh per screen), or uses GNOME/Cinnamon's native *spanned* mode.
 - **Fixed kaleidoscopes.** `kaleido-6/8/12` left an empty wedge near the canvas edge, because the mirrored source slice ran out of artwork before the corners. The source wedge now sits on the canvas's long axis and is scaled just enough to reach every corner, in landscape and portrait.
 
 ## What's new in v16.2
@@ -89,6 +90,7 @@ vectorwallgen/
     ├── composer.py           # UTM frame templates, CanvasComposer, and involute gear builders
     ├── postprocess.py        # Symmetries (incl. kaleido-12/spiral-4/radial-echo), moods & optical SVG filters
     ├── live_html.py          # HTML5 live wallpaper export (animations, clock/solar HUD, shortcuts)
+    ├── monitors.py           # Monitor layout detection (hyprctl/swaymsg/kscreen-doctor/xrandr) and continuous spans
     ├── livewall.py           # Live animated desktop wallpaper: seamless video loops + mpvpaper/swww/xwinwrap players
     ├── system_io.py          # Wayland/X11 wallpaper setters, multi-monitor split, systemd timer & PNG recipes
     ├── engines_sci.py        # Scientific, cartographic, and engineering engines (SCI)

@@ -169,7 +169,7 @@ _vectorwallgen_complete() {
     COMPREPLY=()
     cur="${COMP_WORDS[COMP_CWORD]}"
     prev="${COMP_WORDS[COMP_CWORD-1]}"
-    opts="--cli --auto-wallpaper --type --mode --symmetry --mood --width --height --seed --out --gpx --split --signature --no-svg --no-html --live --live-play --live-stop --live-seconds --live-fps --lang --check --version --help"
+    opts="--cli --auto-wallpaper --type --mode --symmetry --mood --width --height --seed --out --gpx --split --signature --monitors --no-svg --no-html --live --live-play --live-stop --live-seconds --live-fps --lang --check --version --help"
     engines="map city world astro circuit abyss orbital quantum mycelium gravity chrono seismo cybernet biolume cymatics topo_classic vortex attractor penrose reaction voronoi flowfield boids lsystem bauhaus ukiyoe opart stained maze spirograph plasma ridge phyllotaxis origami caustics diffraction lorenz3d klein3d iso3d dla lenia escher pulsar girih hilbert lensing engraving julia metatron turbine brutalism magnetosphere sonar feynman kepler_orrery lissajous spiro_guilloche moire hyperbolic torus_knot mobius icosahedron celtic_knot astrolabe_pro cyber_circuit smith_chart"
     palettes="auto all curated all-24 sol midsol midluna luna eclipse blueprint phosphor mars cyberpunk amber arctic volcanic sakura monochrome parchment noir nordic terracotta bauhaus sumie biolume solarized lavender emerald"
     syms="none mirror-x mirror-y quad kaleido-6 kaleido-8 tile-2x2"
@@ -206,6 +206,7 @@ _arguments \
   '--gpx[Optional GPX track]:file:_files -g "*.gpx"' \
   '--split[Multi-monitor split columns]:cols:(1 2 3)' \
   '--signature[Custom HUD footer signature]:text:' \
+  '--monitors[Detect the monitor layout and render one continuous span]' \
   '--no-svg[Delete source SVG file]' \
   '--no-html[Skip HTML5 live wallpaper]' \
   '--live[Render a seamless video loop and play it as the wallpaper]' \
@@ -244,6 +245,9 @@ Select palette name, \fIauto\fR, \fIall\fR, \fIcurated\fR, or \fIall-24\fR.
 .TP
 .BR \-\-split " " \fI1|2|3\fR
 Split panoramic output into 1, 2, or 3 monitor crops.
+.TP
+.BR \-\-monitors
+Detect the monitor layout, render one continuous panorama at its size and give every monitor its own slice.
 .TP
 .BR \-\-live
 With \-\-auto\-wallpaper: render a seamless video loop and play it as an animated wallpaper (mpvpaper, swww or xwinwrap + mpv).

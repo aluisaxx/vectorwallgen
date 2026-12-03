@@ -178,6 +178,8 @@ def set_linux_wallpaper(png_path: str):
     if "gnome" in de or "ubuntu" in de or "cinnamon" in de:
         subprocess.run(["gsettings", "set", "org.gnome.desktop.background", "picture-uri", uri], check=False)
         subprocess.run(["gsettings", "set", "org.gnome.desktop.background", "picture-uri-dark", uri], check=False)
+        # a monitor span leaves "spanned" behind; a single picture fills each screen
+        subprocess.run(["gsettings", "set", "org.gnome.desktop.background", "picture-options", "zoom"], check=False)
     elif "kde" in de or "plasma" in de:
         script = (
             'var allDesktops = desktops(); for (i=0;i<allDesktops.length;i++) { '

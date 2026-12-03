@@ -69,7 +69,12 @@ def render_job(job: dict) -> dict:
         else:
             res["png"] = png_path
             logs.append(tr("log_png", name=os.path.basename(png_path)[:-4]))
-            if job.get("split_cols", 1) > 1:
+            if job.get("monitors"):
+                from .monitors import split_by_monitors
+                res["parts"] = split_by_monitors(png_path, job["monitors"])
+                for mon, part in res["parts"]:
+                    logs.append(f"[SPAN] {mon['name']} -> {os.path.basename(part)}")
+            elif job.get("split_cols", 1) > 1:
                 for part in split_panorama_png(png_path, job["split_cols"]):
                     logs.append(f"[SPAN] -> {os.path.basename(part)}")
             if job.get("keep_svg", True):

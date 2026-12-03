@@ -60,6 +60,16 @@ def run_cli_mode(args):
             print(tr("cli_custom_unsupported"))
             color_mode = "sol"
 
+    monitors = []
+    if getattr(args, "monitors", False):
+        from .monitors import detect_monitors, span_size, describe
+        monitors = detect_monitors()
+        if monitors:
+            width, height, _scale = span_size(monitors)
+            print(f"  [SPAN] {describe(monitors)} -> {width}x{height}")
+        else:
+            print("  [WARN] No monitor layout detected; rendering a single image.", file=sys.stderr)
+
     dirs = ensure_output_subdirs(out_dir)
     if color_mode == "all":
         selected = {k: all_themes[k] for k in ("sol", "midsol", "midluna", "luna")}
@@ -90,6 +100,7 @@ def run_cli_mode(args):
 
     last_png = None
     last_job = None
+    last_parts = []
     for name, palette in selected.items():
         pal_copy = dict(palette)
         if getattr(args, "signature", ""):
@@ -127,7 +138,12 @@ def run_cli_mode(args):
                 text=True, timeout=180)
             print(f"  [PNG]  {png_path}")
             last_png = png_path
-            if getattr(args, "split", 1) > 1:
+            if monitors:
+                from .monitors import split_by_monitors
+                last_parts = split_by_monitors(png_path, monitors)
+                for mon, part in last_parts:
+                    print(f"  [SPAN] {mon['name']}: {part}")
+            elif getattr(args, "split", 1) > 1:
                 for sp in split_panorama_png(png_path, args.split):
                     print(f"  [SPAN] {sp}")
             if not keep_svg and os.path.exists(svg_path):
@@ -156,8 +172,13 @@ def run_cli_mode(args):
 
     if args.auto_wallpaper and last_png:
         try:
-            set_linux_wallpaper(last_png)
-            print(f"  [DESK] Wallpaper set: {last_png}")
+            if monitors:
+                from .monitors import set_span_wallpaper
+                how = set_span_wallpaper(last_png, last_parts)
+                print(f"  [DESK] Span wallpaper set ({how}): {last_png}")
+            else:
+                set_linux_wallpaper(last_png)
+                print(f"  [DESK] Wallpaper set: {last_png}")
         except Exception as exc:
             print(f"  [WARN] Set wallpaper failed: {exc}", file=sys.stderr)
 

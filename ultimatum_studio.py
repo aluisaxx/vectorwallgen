@@ -50,6 +50,9 @@ def main():
     fx.add_argument("--clean", action="store_true", help="Clean canvas (no HUD)")
     parser.add_argument("--split", type=int, default=1, choices=(1, 2, 3),
                         help="Split panoramic PNG into 1, 2, or 3 monitor wallpapers")
+    parser.add_argument("--monitors", action="store_true",
+                        help="Detect the monitor layout, render one continuous panorama at its size "
+                             "and give every monitor its own slice (overrides --width/--height/--split)")
     parser.add_argument("--signature", default="", help="Custom HUD footer signature text")
     parser.add_argument("--width", type=int, default=5120, help="Image width in pixels")
     parser.add_argument("--height", type=int, default=2880, help="Image height in pixels")

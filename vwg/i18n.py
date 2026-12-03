@@ -541,6 +541,9 @@ STRINGS["pl"].update({
     "toast_live_noplayer": "P\u0119tla zapisana, brak odtwarzacza tapet wideo (zob. log)",
     "toast_live_err": "B\u0142\u0105d tapety na \u017cywo (zob. log)",
     "log_live": "[LIVE] {path} ({frames} klatek, {secs:.0f} s)",
+    "mon_auto": "Auto",
+    "toast_mon": "{n} monitory \u2192 jedna panorama {w}\u00d7{h}",
+    "toast_mon_none": "Nie wykryto uk\u0142adu monitor\u00f3w",
 })
 STRINGS["en"].update({
     "act_live": "Live", "act_live_stop": "Stop live",
@@ -551,6 +554,9 @@ STRINGS["en"].update({
     "toast_live_noplayer": "Loop saved, but no video wallpaper player was found (see log)",
     "toast_live_err": "Live wallpaper failed (see log)",
     "log_live": "[LIVE] {path} ({frames} frames, {secs:.0f} s)",
+    "mon_auto": "Auto",
+    "toast_mon": "{n} monitors \u2192 one {w}\u00d7{h} panorama",
+    "toast_mon_none": "No monitor layout detected",
 })
 
 CONFIG_DIR = os.path.expanduser("~/.config/vectorwallgen")

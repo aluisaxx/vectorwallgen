@@ -31,6 +31,7 @@ from .catalog import ENGINES_CATALOG, series_prefix
 from .composer import xml_text
 from .render_worker import render_job, quick_job, get_pool, warm_up_pool, shutdown_pool
 from .simdrive import SIM_DRIVE_DEFAULT, sim_mode_for
+from .monitors import describe, detect_monitors, set_span_wallpaper, span_size
 from .livewall import live_size, live_status, render_live_loop, start_live_wallpaper, stop_live_wallpaper
 from .system_io import (read_png_preset, write_png_preset, ensure_output_subdirs, resolve_output_suffix,
                         install_systemd_diurnal_timer, remove_systemd_diurnal_timer, is_systemd_timer_active, set_linux_wallpaper,
@@ -165,6 +166,8 @@ class Studio2026GUI(tk.Tk):
         self.height_var.trace_add("write", lambda *_a: self._update_summary())
         self.seed_var.trace_add("write", lambda *_a: self._update_summary())
 
+        self._monitors = []
+        self.last_span = None
         self._shown_key = None             # recipe (minus look settings) of the picture on the stage
         self._quick = {"inflight": False, "pending": False, "token": 0, "files": []}
         self._look_job = None
@@ -696,7 +699,7 @@ class Studio2026GUI(tk.Tk):
         mon = tk.Frame(card, bg=t["card"])
         mon.pack(fill="x")
         self._label(mon, tr("lbl_monitors"), muted=True).pack(side="left")
-        Segmented(mon, [(1, "1×"), (2, "2×"), (3, "3×")], self.split_var, height=30, width=150,
+        Segmented(mon, [(1, "1×"), (2, "2×"), (3, "3×"), (0, tr("mon_auto"))], self.split_var, height=30, width=210,
                   command=lambda: self._apply_monitor_span(self.split_var.get())).pack(side="right")
 
         card = self._card(page, "card_sim")
@@ -1160,7 +1163,7 @@ class Studio2026GUI(tk.Tk):
         self.stage_title.configure(text=title)
         sp = self.split_var.get()
         meta = [self.selected_engine.upper(), self.selected_palette.upper(), f"{w}×{h}" +
-                (f" ({sp}×)" if sp > 1 else ""), f"#{self.seed_var.get()}"]
+                (f" ({sp}×)" if sp > 1 else (f" ({tr('mon_auto')})" if sp == 0 else "")), f"#{self.seed_var.get()}"]
         if self.zoom_level != 1.0:
             meta.append(f"{int(self.zoom_level * 100)}%")
         self.stage_meta.configure(text="   ·   ".join(meta))
@@ -1188,11 +1191,32 @@ class Studio2026GUI(tk.Tk):
         self.height_var.set(h)
 
     def _apply_monitor_span(self, cols):
+        if cols == 0:
+            self._detect_monitor_layout()
+            return
         try:
             h = max(360, int(self.height_var.get()))
         except ValueError:
             h = 1440
         self.width_var.set(str(int(round(h * 16 / 9)) * cols))
+
+    def _detect_monitor_layout(self, quiet=False):
+        """Detect the real monitor layout and size the canvas to one continuous span across it."""
+        mons = detect_monitors()
+        if not mons:
+            self._monitors = []
+            if not quiet:
+                self._toast(tr("toast_mon_none"), "err")
+                self.split_var.set(1)
+            return False
+        self._monitors = mons
+        w, h, _scale = span_size(mons)
+        self.width_var.set(str(w))
+        self.height_var.set(str(h))
+        self._log(f"[SPAN] {describe(mons)} -> {w}x{h}")
+        if not quiet:
+            self._toast(tr("toast_mon", n=len(mons), w=w, h=h), "ok")
+        return True
 
     def _reset_grade(self):
         for var in self.grade_vars.values():
@@ -1484,7 +1508,12 @@ class Studio2026GUI(tk.Tk):
         if not self.last_final_png or not os.path.exists(self.last_final_png):
             return
         try:
-            set_linux_wallpaper(self.last_final_png)
+            span = getattr(self, "last_span", None)
+            if span and span[0] == self.last_final_png:
+                how = set_span_wallpaper(span[0], span[1])
+                self._log(f"[DESK] span: {how}")
+            else:
+                set_linux_wallpaper(self.last_final_png)
             self._log(tr("log_set_wall", path=self.last_final_png))
             self._toast(tr("toast_wall"), "ok")
         except Exception as exc:
@@ -1772,6 +1801,8 @@ class Studio2026GUI(tk.Tk):
     def _start_generation(self, draft_mode, mobile_pack=False, variations=False):
         if self.is_busy:
             return
+        if self.split_var.get() == 0 and not self._monitors:
+            self._detect_monitor_layout(quiet=True)
         try:
             width, height, seed = int(self.width_var.get()), int(self.height_var.get()), int(self.seed_var.get())
             if width <= 0 or height <= 0 or seed <= 0:
@@ -1815,7 +1846,8 @@ class Studio2026GUI(tk.Tk):
                          "solar": self.solar_cycle_var.get(), "clock": self.show_clock_var.get(),
                          "subtitle": f"seed {job_seed} // {tw}x{th}"},
                 "draft": draft_mode, "keep_svg": self.keep_svg_var.get(),
-                "split_cols": self.split_var.get() if not tag else 1, "tag": tag, "name": name,
+                "split_cols": max(1, self.split_var.get()) if not tag else 1, "tag": tag, "name": name,
+                "monitors": self._monitors if (self.split_var.get() == 0 and not tag and not draft_mode) else None,
             }
             if draft_mode and not variations:
                 job["raster_w"], job["raster_h"] = tw * 2, th * 2
@@ -1968,6 +2000,8 @@ class Studio2026GUI(tk.Tk):
             self.last_html_path = htmls[-1]["html"]
         if finals:
             self.last_final_png = finals[-1]["png"]
+            parts = finals[-1].get("parts")
+            self.last_span = (self.last_final_png, parts) if parts else None
             self._toast(tr("toast_saved", name=os.path.basename(self.last_final_png)), "ok")
         else:
             self._toast(tr("toast_preview", secs=secs), "info", ms=1800)
