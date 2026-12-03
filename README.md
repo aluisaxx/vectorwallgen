@@ -114,7 +114,7 @@ CLI renders accept `--html-speed`, `--no-solar` and `--no-clock`.
 
 ## Credits
 
-Built in collaboration with Claude. tbh ai made it completely
+no credits, its fully vibe-coded
 
 ## Contributors
 
