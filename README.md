@@ -28,6 +28,8 @@ Procedural 5K/8K vector and live HTML5 wallpaper studio for Linux. Generates cri
 ## What's new in v16.3 (unreleased, on `main`)
 
 - **Live animated wallpaper.** The new **Live** button on the stage (and `--live` on the command line) renders the current scene as a seamless video loop and plays it behind your desktop icons. See [Live animated wallpaper](#live-animated-wallpaper).
+- **Live preview while you drag.** Simulation drive, stroke width, symmetry, mood and every FX toggle now re-render the picture on the stage as you change them, without the render overlay. The engine's raw design is cached, so only the simulation drive, post-processing and rasterisation run again, and changes made during a render are merged into the next one. (Colour grading was already live.)
+- **Fixed kaleidoscopes.** `kaleido-6/8/12` left an empty wedge near the canvas edge, because the mirrored source slice ran out of artwork before the corners. The source wedge now sits on the canvas's long axis and is scaled just enough to reach every corner, in landscape and portrait.
 
 ## What's new in v16.2
 

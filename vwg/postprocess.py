@@ -153,21 +153,35 @@ def _symmetry_markup(symmetry: str, W: int, H: int):
     elif symmetry in ("kaleido-6", "kaleido-8", "kaleido-12"):
         n = int(symmetry.split("-")[1])
         step = 360.0 / n
+        half = step / 2.0
+        # Take the source wedge around the long axis of the canvas, where the artwork reaches
+        # farthest from the centre. Each copy must reach the far corners (radius hypot(cx, cy));
+        # if the wedge's art runs out before that, scale the source up just enough.
+        c = 0.0 if W >= H else 90.0
+        hr = math.radians(half)
+        if c == 0.0:
+            reach = min(cx / math.cos(hr), cy / math.sin(hr))
+        else:
+            reach = min(cy / math.cos(hr), cx / math.sin(hr))
+        k = max(1.0, math.hypot(cx, cy) / max(1.0, reach) * 1.01)
+        src = use if k <= 1.0001 else (f'<g transform="translate({cx:.1f},{cy:.1f}) scale({k:.4f}) '
+                                       f'translate({-cx:.1f},{-cy:.1f})">{use}</g>')
         rad = math.hypot(W, H)
-        a = math.radians(step)
-        eps = math.radians(0.35)  # slight overlap hides anti-aliasing seams between wedges
-        p1 = (cx + math.cos(-eps) * rad, cy + math.sin(-eps) * rad)
-        p2 = (cx + math.cos(a + eps) * rad, cy + math.sin(a + eps) * rad)
+        eps = 0.35  # degrees of overlap: hides anti-aliasing seams between wedges
+        a1, a2 = math.radians(c - half - eps), math.radians(c + half + eps)
+        p1 = (cx + math.cos(a1) * rad, cy + math.sin(a1) * rad)
+        p2 = (cx + math.cos(a2) * rad, cy + math.sin(a2) * rad)
         defs.append(f'<clipPath id="vwg-sym-wedge"><polygon points="{cx:.1f},{cy:.1f} '
                     f'{p1[0]:.1f},{p1[1]:.1f} {p2[0]:.1f},{p2[1]:.1f}"/></clipPath>')
-        wedge = f'<g clip-path="url(#vwg-sym-wedge)">{use}</g>'
+        wedge = f'<g clip-path="url(#vwg-sym-wedge)">{src}</g>'
+        edge = c + half   # the edge shared by wedge 0 and wedge 1
         pieces = []
         for j in range(n):
             if j % 2 == 0:
                 tr = f"rotate({j * step:.3f} {cx:.1f} {cy:.1f})"
-            else:  # reflect the wedge across its first edge, then rotate into place
-                tr = (f"rotate({(j + 1) * step:.3f} {cx:.1f} {cy:.1f}) "
-                      f"translate(0,{2 * cy:.1f}) scale(1,-1)")
+            else:  # mirror the wedge across its shared edge, then rotate into place
+                tr = (f"rotate({(j - 1) * step + edge:.3f} {cx:.1f} {cy:.1f}) "
+                      f"translate(0,{2 * cy:.1f}) scale(1,-1) rotate({-edge:.3f} {cx:.1f} {cy:.1f})")
             pieces.append(f'<g transform="{tr}">{wedge}</g>')
         out = "".join(pieces)
     elif symmetry == "spiral-4":

@@ -29,7 +29,7 @@ from .palettes import (build_unified_palettes, build_custom_palette, SMART_PAIRI
                        PALETTE_CATALOG)
 from .catalog import ENGINES_CATALOG, series_prefix
 from .composer import xml_text
-from .render_worker import render_job, get_pool, warm_up_pool, shutdown_pool
+from .render_worker import render_job, quick_job, get_pool, warm_up_pool, shutdown_pool
 from .simdrive import SIM_DRIVE_DEFAULT, sim_mode_for
 from .livewall import live_size, live_status, render_live_loop, start_live_wallpaper, stop_live_wallpaper
 from .system_io import (read_png_preset, write_png_preset, ensure_output_subdirs, resolve_output_suffix,
@@ -164,6 +164,14 @@ class Studio2026GUI(tk.Tk):
         self.width_var.trace_add("write", lambda *_a: self._update_summary())
         self.height_var.trace_add("write", lambda *_a: self._update_summary())
         self.seed_var.trace_add("write", lambda *_a: self._update_summary())
+
+        self._shown_key = None             # recipe (minus look settings) of the picture on the stage
+        self._quick = {"inflight": False, "pending": False, "token": 0, "files": []}
+        self._look_job = None
+        for _v in (self.sim_drive_var, self.stroke_scale_var, self.sym_var, self.mood_var, self.neon_glow_var,
+                   self.film_grain_var, self.clean_no_hud_var, self.chromatic_var, self.scanlines_var,
+                   self.vignette_var, self.duotone_var, self.paper_var):
+            _v.trace_add("write", self._on_look_change)
 
         self._load_state_values(st)
         self._undo, self._redo = [], []
@@ -1482,6 +1490,102 @@ class Studio2026GUI(tk.Tk):
         except Exception as exc:
             self._log(tr("log_set_wall_err", exc=exc))
 
+    # ================================================================== live drag preview
+    def _base_key(self):
+        """Everything that shapes the engine's raw design; look settings are left out."""
+        try:
+            size = (int(self.width_var.get()), int(self.height_var.get()), int(self.seed_var.get()))
+        except (tk.TclError, ValueError):
+            return None
+        custom = tuple(sorted(self.custom_colors.items())) if self.selected_palette == "custom" else None
+        return (self.selected_engine, self.selected_palette, custom, self.sig_var.get().strip(),
+                self.gpx_file_path) + size
+
+    def _on_look_change(self, *_a):
+        """A look setting moved: re-render the stage picture quickly, without the render overlay."""
+        if self._look_job is None:
+            self._look_job = self.after(24, self._quick_submit)
+
+    def _quick_ready(self):
+        return (self._shown_key is not None and not self.is_busy and not self.variations
+                and bool(self.current_preview_source) and self._shown_key == self._base_key())
+
+    def _quick_submit(self):
+        self._look_job = None
+        q = self._quick
+        if not self._quick_ready():
+            return
+        if q["inflight"]:
+            q["pending"] = True
+            return
+        engine, _pal, _c, _sig, _gpx, width, height, seed = self._shown_key
+        aspect = width / max(1, height)
+        rw = 1280
+        rh = max(240, int(round(rw / aspect)))
+        palette = dict(next(iter(self._selected_palettes().values())))
+        signature = self.sig_var.get().strip()
+        if signature:
+            palette["label"] = f"{xml_text(signature)} // {palette['name']}"
+        fx = self._collect_fx()
+        q["token"] += 1
+        tok = q["token"]
+        bkey = abs(hash(self._shown_key)) % (10 ** 10)
+        job = {"mode_type": engine, "gpx": self.gpx_file_path, "seed": seed, "width": rw, "height": rh,
+               "palette": palette, "fx": fx, "token": tok, "raster_w": rw, "raster_h": rh,
+               "base_path": os.path.join(self._tmpdir, f"base-{bkey}-{rw}x{rh}.svg"),
+               "svg_path": os.path.join(self._tmpdir, f"quick-{tok}.svg"),
+               "png_path": os.path.join(self._tmpdir, f"quick-{tok}.png")}
+        grade = {k: float(fx.get(k, 0.0)) for k in self._GRADE_KEYS}
+        key = self._shown_key
+        q["inflight"] = True
+
+        def finished(fut):
+            try:
+                res = fut.result()
+            except Exception as exc:
+                res = {"ok": False, "error": f"{type(exc).__name__}: {exc}"}
+            img = None
+            if res.get("ok"):
+                try:
+                    img = self._decode_preview(res["png"])
+                except Exception as exc:
+                    res.update(ok=False, error=str(exc))
+            self._post(self._on_quick_done, res, img, grade, key)
+        try:
+            get_pool().submit(quick_job, job).add_done_callback(finished)
+        except Exception:
+            shutdown_pool()
+            threading.Thread(target=lambda: finished(_Done(quick_job(job))), daemon=True).start()
+
+    def _on_quick_done(self, res, img, grade, key):
+        q = self._quick
+        q["inflight"] = False
+        if res.get("ok") and img is not None and key == self._shown_key and self._quick_ready():
+            self._render_grade = dict(grade)
+            self._live_grade = None
+            self._current_vec = res["svg"]
+            self._sharpening = None
+            self.current_preview_source = res["png"]
+            self._preview_pil = img
+            self._fit_key = None
+            self._redraw_preview_canvas()
+            self._update_live_grade()
+            q["files"].append((res["png"], res["svg"]))
+            keep = {self.current_preview_source, self.previous_preview_source}
+            while len(q["files"]) > 2:
+                png, svg = q["files"].pop(0)
+                if png not in keep:
+                    for f in (png, svg):
+                        try:
+                            os.remove(f)
+                        except OSError:
+                            pass
+        elif not res.get("ok"):
+            self._log(f"[WARN] live preview: {res.get('error')}")
+        if q["pending"]:
+            q["pending"] = False
+            self._quick_submit()
+
     # ================================================================== live animated wallpaper
     @property
     def _live_playing(self):
@@ -1748,6 +1852,7 @@ class Studio2026GUI(tk.Tk):
         self._log(tr("log_start", tag=tag, engine=mode_type.upper(), palette=color_mode.upper(), w=render_w,
                      h=render_h, seed=seed))
         ctx = {"grade": {k: float(fx.get(k, 0.0)) for k in self._GRADE_KEYS}, "recipe": self._preset_dict(),
+               "key": self._base_key(),
                "draft": draft_mode, "variations": variations, "mode_type": mode_type, "color_mode": color_mode,
                "seed": seed, "n": len(jobs)}
         threading.Thread(target=self._run_jobs, args=(jobs, ctx), daemon=True).start()
@@ -1853,6 +1958,7 @@ class Studio2026GUI(tk.Tk):
         self.variations = []
         self._set_preview(main["preview"], payload.get("pil"), fit=payload.get("fit"), vec=main.get("svg"),
                           grade=ctx["grade"])
+        self._shown_key = ctx["key"]
         if payload.get("thumb") is not None:
             self._add_history_thumb(ctx["mode_type"], ctx["color_mode"], ctx["seed"], main["preview"],
                                     payload["thumb"], vec=main.get("svg"), grade=ctx["grade"])
@@ -2554,6 +2660,7 @@ class Studio2026GUI(tk.Tk):
 
     # ================================================================== preview: interaction
     def _set_preview(self, source, pil_img=None, fit=None, vec=None, grade=None):
+        self._shown_key = None   # callers that know the recipe set it again
         self._render_grade = dict(grade) if grade else self._grade_now()
         self._live_grade = None
         self.after(50, self._update_live_grade)
@@ -2635,6 +2742,7 @@ class Studio2026GUI(tk.Tk):
         self._shown_rgba = None
         g = getattr(self, "_var_grade", None)
         self._set_preview(path, img, grade=g)
+        self._shown_key = self._base_key()
         self._add_history_thumb(self.selected_engine, self.selected_palette, seed, path, img,
                                 vec=getattr(self, "_current_vec", None), grade=g)
 
@@ -2850,6 +2958,15 @@ class Studio2026GUI(tk.Tk):
         cv.tag_raise("toast")
         spent = (time.perf_counter() - now) * 1000
         self._busy_job = self.after(max(1, int(16 - spent)), self._busy_tick)
+
+
+class _Done:
+    """A finished-future stand-in for the thread fallback of the quick preview."""
+    def __init__(self, value):
+        self._value = value
+
+    def result(self):
+        return self._value
 
 
 def run():

@@ -90,6 +90,57 @@ def render_job(job: dict) -> dict:
     return res
 
 
+_FLOW_CACHE = {}
+
+
+def quick_job(job: dict) -> dict:
+    """Fast look-only re-render for the live drag preview. Never raises.
+
+    The engine's raw design is cached at ``job["base_path"]`` (rendered on first use), so a change
+    of simulation drive, stroke, symmetry, mood or FX only re-runs drive -> post-process -> rsvg.
+    Flow maps are cached per worker process by (base, strength).
+    """
+    from .engines_3d_pro import get_all_renderers
+    from .postprocess import postprocess_svg_file
+    from .simdrive import SIM_DRIVE_DEFAULT, sim_mode_for, simulate_flowmap, drive_svg_text, svg_size
+    from .composer import write_svg
+
+    t0 = time.time()
+    res = {"ok": False, "png": None, "svg": None, "secs": 0.0, "error": None, "token": job.get("token")}
+    base_path, svg_path, png_path = job["base_path"], job["svg_path"], job["png_path"]
+    try:
+        if not os.path.exists(base_path):
+            tmp = base_path + ".part.svg"
+            get_all_renderers(gpx_path=job.get("gpx", ""))[job["mode_type"]](
+                job["width"], job["height"], job["seed"], job["palette"], tmp)
+            os.replace(tmp, base_path)
+        with open(base_path, "r", encoding="utf-8") as fh:
+            svg = fh.read()
+        fx = dict(job.get("fx", {}))
+        strength = max(0.0, min(1.5, float(fx.pop("sim_drive", SIM_DRIVE_DEFAULT) or 0.0)))
+        mode, gain = sim_mode_for(job["mode_type"])
+        if mode is not None and strength > 0 and 'id="sim-stage"' in svg:
+            key = (base_path, round(strength, 3))
+            flow = _FLOW_CACHE.get(key)
+            if flow is None:
+                W, H = svg_size(svg)
+                flow = simulate_flowmap(W, H, job["seed"], mode, strength * gain)
+                if len(_FLOW_CACHE) > 24:
+                    _FLOW_CACHE.clear()
+                _FLOW_CACHE[key] = flow
+            svg, _n = drive_svg_text(svg, flow)
+        write_svg(svg_path, svg)
+        postprocess_svg_file(svg_path, palette=job["palette"], **fx)
+        subprocess.run(["rsvg-convert", "--unlimited", "-w", str(job["raster_w"]), "-h", str(job["raster_h"]),
+                        svg_path, "-o", png_path], check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                       text=True, timeout=120)
+        res.update(ok=True, png=png_path, svg=svg_path)
+    except Exception as exc:
+        res["error"] = f"{type(exc).__name__}: {exc}"
+    res["secs"] = time.time() - t0
+    return res
+
+
 def get_pool(max_workers=None):
     """Lazily create one persistent process pool; fall back to threads if processes are unavailable."""
     global _POOL
