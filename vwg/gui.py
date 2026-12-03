@@ -1389,13 +1389,13 @@ class Studio2026GUI(tk.Tk):
             self._log(tr("log_set_wall_err", exc=exc))
 
     # ================================================================== filmstrip
-    def _add_history_thumb(self, engine, palette, seed, source, thumb_img):
+    def _add_history_thumb(self, engine, palette, seed, source, thumb_img, vec=None):
         if thumb_img is None:
             return
         th = thumb_img.copy()
         th.thumbnail((136, 77), _LANCZOS)
         self.history_items.append({"engine": engine, "palette": palette, "seed": seed, "svg": source,
-                                   "pil": _rounded(th, 10), "lift": 0.0})
+                                   "pil": _rounded(th, 10), "lift": 0.0, "vec": vec})
         self.history_items = self.history_items[-14:]
         self._draw_filmstrip(animate_new=True)
 
@@ -1485,7 +1485,7 @@ class Studio2026GUI(tk.Tk):
         self._select_engine(it["engine"])
         self._select_palette(it["palette"])
         if os.path.exists(it["svg"]):
-            self._load_preview_async(it["svg"])
+            self._load_preview_async(it["svg"], it.get("vec"))
 
     # ================================================================== generation
     def _start_generation(self, draft_mode, mobile_pack=False, variations=False):
@@ -1663,10 +1663,10 @@ class Studio2026GUI(tk.Tk):
             return
         main = next((r for r in reversed(results) if r.get("preview") and r.get("tag") != "mobile"), ok[-1])
         self.variations = []
-        self._set_preview(main["preview"], payload.get("pil"), fit=payload.get("fit"))
+        self._set_preview(main["preview"], payload.get("pil"), fit=payload.get("fit"), vec=main.get("svg"))
         if payload.get("thumb") is not None:
             self._add_history_thumb(ctx["mode_type"], ctx["color_mode"], ctx["seed"], main["preview"],
-                                    payload["thumb"])
+                                    payload["thumb"], vec=main.get("svg"))
         finals = sorted((r for r in ok if r.get("png")), key=lambda r: r.get("tag") != "mobile")
         htmls = [r for r in ok if r.get("html")]
         if htmls:
@@ -1687,8 +1687,8 @@ class Studio2026GUI(tk.Tk):
     def _fit_size(self, iw, ih):
         cw, ch = self._preview_box()
         avail_w, avail_h = max(120, cw - 8), max(80, ch - 64)
-        ratio = min(avail_w / iw, avail_h / ih) * self.zoom_level
-        return max(64, min(3600, int(iw * ratio))), max(36, min(2200, int(ih * ratio)))
+        ratio = min(avail_w / iw, avail_h / ih)
+        return int(round(iw * ratio)), int(round(ih * ratio))
 
     def _fit_preview_pil(self, pil):
         """Rounded, fitted RGBA of pil for the current canvas size (safe off the UI thread)."""
@@ -1705,10 +1705,6 @@ class Studio2026GUI(tk.Tk):
             except Exception:
                 pass
         self._zoom_job = self.after(60, self._redraw_preview_canvas)
-
-    def _image_center(self):
-        cw, ch = self._preview_box()
-        return cw / 2 + self.pan_x, (ch - 56) / 2 + self.pan_y
 
     def _draw_toolbar(self):
         """Floating glass toolbars over the preview (zoom / compare at left, result actions at right)."""
@@ -1806,7 +1802,7 @@ class Studio2026GUI(tk.Tk):
         if cw < 40 or ch < 40:
             return
         self._update_summary()
-        cv.delete("img", "shadow", "empty", "var", "ab")
+        cv.delete("img", "shadow", "corner", "vmask", "empty", "var", "ab")
         if self.variations:
             self._draw_variations(cw, ch)
         elif not self.current_preview_source or not os.path.exists(self.current_preview_source):
@@ -1832,31 +1828,399 @@ class Studio2026GUI(tk.Tk):
         except Exception:
             return None
 
-    def _draw_image(self, rgba=None):
-        cv = self.preview_canvas
-        t = self.t
+    # ---- viewport renderer: only the visible part of the picture is ever resampled, so zoom
+    # and pan cost the same at 100% and 400%. While moving we use a quick bilinear pass; a
+    # high-quality pass follows once the motion settles, and deep zooms re-rasterise the SVG.
+    def _viewport(self):
+        cw, ch = self._preview_box()
+        return 4, 4, cw - 4, ch - 60
+
+    def _view_geom(self, pil):
+        vx0, vy0, vx1, vy1 = self._viewport()
+        aw, ah = max(80, vx1 - vx0), max(60, vy1 - vy0)
+        iw, ih = pil.size
+        s = min(aw / iw, ah / ih) * self.zoom_level
+        dw, dh = iw * s, ih * s
+        # clamp the pan so a zoomed picture always covers the frame and a fitted one stays centred
+        lim_x, lim_y = max(0.0, (dw - aw) / 2), max(0.0, (dh - ah) / 2)
+        self.pan_x = max(-lim_x, min(lim_x, self.pan_x))
+        self.pan_y = max(-lim_y, min(lim_y, self.pan_y))
+        ix0 = (vx0 + vx1) / 2 + self.pan_x - dw / 2
+        iy0 = (vy0 + vy1) / 2 + self.pan_y - dh / 2
+        x0, y0 = max(vx0, ix0), max(vy0, iy0)
+        x1, y1 = min(vx1, ix0 + dw), min(vy1, iy0 + dh)
+        return ix0, iy0, dw, dh, (x0, y0, x1, y1)
+
+    def _image_center(self):
+        pil = self._preview_pil
+        if pil is not None and getattr(self, "preview_canvas", None) is not None:
+            _ix, _iy, _dw, _dh, (x0, y0, x1, y1) = self._view_geom(pil)
+            return (x0 + x1) / 2, (y0 + y1) / 2
+        vx0, vy0, vx1, vy1 = self._viewport()
+        return (vx0 + vx1) / 2, (vy0 + vy1) / 2
+
+    _MASKS = {}
+
+    @classmethod
+    def _round_mask(cls, w, h, fine):
+        key = (w, h, fine)
+        m = cls._MASKS.get(key)
+        if m is None:
+            if fine:
+                ss = 3
+                m = Image.new("L", (w * ss, h * ss), 0)
+                ImageDraw.Draw(m).rounded_rectangle((0, 0, w * ss - 1, h * ss - 1), PREVIEW_RADIUS * ss, fill=255)
+                m = m.resize((w, h), _LANCZOS)
+            else:
+                m = Image.new("L", (w, h), 0)
+                ImageDraw.Draw(m).rounded_rectangle((0, 0, w - 1, h - 1), PREVIEW_RADIUS, fill=255)
+            if len(cls._MASKS) > 24:
+                cls._MASKS.clear()
+            cls._MASKS[key] = m
+        return m
+
+    _CORNERS = {}
+
+    def _corner_tiles(self, color):
+        """Four anti-aliased corner tiles (bg colour outside the arc, transparent inside) that
+        round the preview without an alpha mask, so each frame is a plain RGB paste."""
+        tiles = self._CORNERS.get(color)
+        if tiles is None:
+            r, ss = PREVIEW_RADIUS, 3
+            rgb = tuple(int(color[i:i + 2], 16) for i in (1, 3, 5))
+            big = Image.new("RGBA", (r * 2 * ss, r * 2 * ss), rgb + (255,))
+            ImageDraw.Draw(big).ellipse((0, 0, r * 2 * ss - 1, r * 2 * ss - 1), fill=rgb + (0,))
+            full = big.resize((r * 2, r * 2), _LANCZOS)
+            tiles = [ImageTk.PhotoImage(full.crop(b)) for b in
+                     ((0, 0, r, r), (r, 0, 2 * r, r), (0, r, r, 2 * r), (r, r, 2 * r, 2 * r))]
+            self._CORNERS[color] = tiles
+        return tiles
+
+    def _mip_source(self, pil, scale):
+        """Source image to sample from: a cached half-size copy when we are downscaling a lot."""
+        if scale >= 0.55:
+            return pil, 1.0
+        mip = getattr(self, "_mip", None)
+        if mip is None or mip[0] is not pil:
+            mip = (pil, pil.reduce(2))
+            self._mip = mip
+        return mip[1], 0.5
+
+    def _tile_plan(self, pil, fast, margin):
+        ix0, iy0, dw, dh, (x0, y0, x1, y1) = self._view_geom(pil)
+        w, h = int(round(x1 - x0)), int(round(y1 - y0))
+        if w < 8 or h < 8:
+            return None
+        # when zoomed in, render a tile a bit larger than the frame so that panning only
+        # moves the canvas item; we resample again only when the tile edge comes into view
+        m = (0 if fast else 240) if margin is None else margin
+        rx0, ry0 = max(ix0, x0 - m), max(iy0, y0 - m)
+        rx1, ry1 = min(ix0 + dw, x1 + m), min(iy0 + dh, y1 + m)
+        rx0, ry0 = ix0 + int(rx0 - ix0), iy0 + int(ry0 - iy0)
+        rw, rh = max(8, int(round(rx1 - rx0))), max(8, int(round(ry1 - ry0)))
+        return {"pil": pil, "ix0": ix0, "iy0": iy0, "dw": dw, "dh": dh, "vis": (x0, y0, x1, y1), "w": w, "h": h,
+                "rx0": rx0, "ry0": ry0, "rw": rw, "rh": rh, "fast": fast, "zoom": self.zoom_level}
+
+    def _tile_pixels(self, plan):
+        """Pure PIL work for a plan (safe to run in a worker thread)."""
+        pil, dw, dh = plan["pil"], plan["dw"], plan["dh"]
+        fast = plan["fast"]
+        src = self._mip_source(pil, dw / pil.width)[0] if fast else pil
+        sx, sy = src.width / dw, src.height / dh
+        rx0, ry0, rw, rh = plan["rx0"], plan["ry0"], plan["rw"], plan["rh"]
+        ix0, iy0 = plan["ix0"], plan["iy0"]
+        box = (max(0.0, (rx0 - ix0) * sx), max(0.0, (ry0 - iy0) * sy),
+               min(float(src.width), (rx0 + rw - ix0) * sx), min(float(src.height), (ry0 + rh - iy0) * sy))
+        out = src.resize((rw, rh), _BILINEAR if fast else _LANCZOS, box=box)
+        vis = None
+        if not fast:
+            x0, y0 = plan["vis"][:2]
+            ox, oy = int(round(x0 - rx0)), int(round(y0 - ry0))
+            vis = out.crop((ox, oy, ox + plan["w"], oy + plan["h"])).convert("RGBA")
+            vis.putalpha(self._round_mask(plan["w"], plan["h"], True))
+        return out, vis
+
+    def _shadow_sprite(self, w, h):
+        """Soft drop shadow for the preview, blurred at quarter resolution (a few ms, cached)."""
+        key = (w, h, self.ui_theme_name)
+        cache = self.__dict__.setdefault("_shadow_cache", {})
+        sh = cache.get(key)
+        if sh is None:
+            blur, pad = 22, int(22 * 2.2)
+            W, H = w + pad * 2, h + pad * 2
+            f = 0.25
+            small = Image.new("L", (max(4, int(W * f)), max(4, int(H * f))), 0)
+            a = int(255 * (0.45 if self.ui_theme_name == "luna" else 0.22))
+            off = blur * 0.35
+            ImageDraw.Draw(small).rounded_rectangle((pad * f, (pad + off) * f, (pad + w) * f, (pad + h + off) * f),
+                                                    PREVIEW_RADIUS * f, fill=a)
+            small = small.filter(ImageFilter.GaussianBlur(blur * 0.75 * f))
+            alpha = small.resize((W, H), _BILINEAR)
+            img = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+            img.putalpha(alpha)
+            if len(cache) > 8:
+                cache.clear()
+            sh = cache[key] = ImageTk.PhotoImage(img)
+        return sh
+
+    def _draw_image(self, rgba=None, fast=False, margin=None):
         pil = self._preview_pil = self._source_pil(self.current_preview_source, self._preview_pil)
         if pil is None:
             return
-        if rgba is None:
-            tw, th = self._fit_size(*pil.size)
-            key = (id(pil), tw, th)
-            if getattr(self, "_fit_key", None) != key:
-                resample = _BILINEAR if self._drag_start else _LANCZOS
-                self._shown_rgba = _rounded(pil.resize((tw, th), resample), PREVIEW_RADIUS)
-                self._fit_key = key
-                self._preview_photo = ImageTk.PhotoImage(self._shown_rgba)
+        plan = self._tile_plan(pil, fast, margin)
+        if plan is None:
+            return
+        if rgba is not None and rgba.size == (plan["w"], plan["h"]):
+            x0, y0 = plan["vis"][:2]
+            plan.update(rx0=x0, ry0=y0, rw=plan["w"], rh=plan["h"])
+            out, vis = rgba, rgba
         else:
-            self._shown_rgba = rgba
-            self._fit_key = (id(pil),) + rgba.size
-            self._preview_photo = ImageTk.PhotoImage(rgba)
-        tw, th = self._shown_rgba.size
-        cx, cy = self._image_center()
-        sh = rrect(tw, th, PREVIEW_RADIUS, t["bg"], shadow=22, shadow_alpha=0.45 if self.ui_theme_name == "luna"
-                   else 0.22)
-        self._shadow_ref = sh
-        cv.create_image(cx, cy, image=sh, tags="shadow")
-        cv.create_image(cx, cy, image=self._preview_photo, tags="img")
+            out, vis = self._tile_pixels(plan)
+        self._apply_tile(plan, out, vis)
+
+    def _apply_tile(self, plan, out, vis):
+        cv = self.preview_canvas
+        t = self.t
+        if vis is not None:
+            self._shown_rgba = vis
+        rx0, ry0, rw, rh = plan["rx0"], plan["ry0"], plan["rw"], plan["rh"]
+        x0, y0, x1, y1 = plan["vis"]
+        w, h = plan["w"], plan["h"]
+        vx0, vy0, vx1, vy1 = self._viewport()
+        self._tile = {"pil": plan["pil"], "dw": plan["dw"], "tx0": rx0 - plan["ix0"], "ty0": ry0 - plan["iy0"],
+                      "w": rw, "h": rh}
+        photo = getattr(self, "_preview_photo", None)
+        if photo is not None and getattr(self, "_photo_size", None) == (rw, rh) and out.mode == "RGB":
+            photo.paste(out)                       # reuse the Tk image: a paste is ~4x cheaper than a new one
+        else:
+            self._preview_photo = ImageTk.PhotoImage(out)
+            self._photo_size = (rw, rh) if out.mode == "RGB" else None
+        items = cv.find_withtag("img")
+        if items:
+            cv.coords(items[0], rx0, ry0)
+            cv.itemconfigure(items[0], image=self._preview_photo, anchor="nw")
+        else:
+            cv.create_image(rx0, ry0, image=self._preview_photo, anchor="nw", tags="img")
+        self._place_frame_mask(rx0 < vx0 - 0.5 or ry0 < vy0 - 0.5 or rx0 + rw > vx1 + 0.5 or ry0 + rh > vy1 + 0.5)
+        # rounded corners: four tiny bg-coloured tiles laid over the picture
+        tiles = self._corner_tiles(t["bg"])
+        r = PREVIEW_RADIUS
+        spots = ((x0, y0), (x0 + w - r, y0), (x0, y0 + h - r), (x0 + w - r, y0 + h - r))
+        corners = cv.find_withtag("corner")
+        if len(corners) != 4:
+            cv.delete("corner")
+            corners = [cv.create_image(px, py, image=tiles[i], anchor="nw", tags="corner")
+                       for i, (px, py) in enumerate(spots)]
+        else:
+            for item, (px, py) in zip(corners, spots):
+                cv.coords(item, px, py)
+        for tag in ("corner", "tb", "prog", "busy", "toast"):
+            cv.tag_raise(tag)
+        sh_items = cv.find_withtag("shadow")
+        if plan["fast"]:
+            if sh_items and getattr(self, "_shadow_size", None) != (w, h):
+                cv.itemconfigure(sh_items[0], state="hidden")
+            elif sh_items:
+                cv.coords(sh_items[0], (x0 + x1) / 2, (y0 + y1) / 2)
+        else:
+            sh = self._shadow_sprite(w, h)
+            self._shadow_ref, self._shadow_size = sh, (w, h)
+            if sh_items:
+                cv.coords(sh_items[0], (x0 + x1) / 2, (y0 + y1) / 2)
+                cv.itemconfigure(sh_items[0], image=sh, state="normal")
+            else:
+                cv.create_image((x0 + x1) / 2, (y0 + y1) / 2, image=sh, tags="shadow")
+            cv.tag_lower("shadow", "img")
+            self._maybe_sharpen(plan["dw"])
+
+    # ---- quick frames are resampled on a worker thread too (PIL releases the GIL while it
+    # resizes), so the UI thread only pastes pixels and the zoom animation never stalls
+    def _submit_fast(self, margin=None):
+        pil = self._preview_pil
+        if pil is None:
+            return
+        plan = self._tile_plan(pil, True, margin)
+        if plan is None:
+            return
+        self._view_seq = getattr(self, "_view_seq", 0) + 1
+        plan["seq"] = self._view_seq
+        if getattr(self, "_fast_evt", None) is None:
+            self._fast_lock = threading.Lock()
+            self._fast_evt = threading.Event()
+            self._fast_req = self._fast_res = None
+            threading.Thread(target=self._fast_worker, daemon=True).start()
+        with self._fast_lock:
+            self._fast_req = plan
+        self._fast_evt.set()
+        self._fast_last = time.perf_counter()
+        if not getattr(self, "_fast_poll", None):
+            self._fast_poll = self.after(4, self._poll_fast)
+
+    def _fast_worker(self):
+        while True:
+            self._fast_evt.wait()
+            self._fast_evt.clear()
+            with self._fast_lock:
+                plan, self._fast_req = self._fast_req, None
+            if plan is None:
+                continue
+            try:
+                out, _vis = self._tile_pixels(plan)
+            except Exception:
+                continue
+            with self._fast_lock:
+                self._fast_res = (plan, out)
+
+    def _poll_fast(self):
+        self._fast_poll = None
+        with self._fast_lock:
+            res, self._fast_res = self._fast_res, None
+        if res is not None:
+            plan, out = res
+            if (plan["pil"] is self._preview_pil and getattr(self, "_fine_seq", -1) != plan["seq"]
+                    and not self.variations and not self.compare_ab_mode):
+                try:
+                    self._apply_tile(plan, out, None)
+                    # the view may have panned while this frame was being resampled
+                    ix0, iy0, dw, _dh, _v = self._view_geom(plan["pil"])
+                    if abs(dw - plan["dw"]) < 0.5:
+                        items = self.preview_canvas.find_withtag("img")
+                        if items:
+                            self.preview_canvas.coords(items[0], ix0 + self._tile["tx0"], iy0 + self._tile["ty0"])
+                except tk.TclError:
+                    return
+        if time.perf_counter() - self._fast_last < 0.4:
+            self._fast_poll = self.after(4, self._poll_fast)
+
+    def _fine_async(self):
+        """Quality pass after motion stops: resampled in a worker thread, swapped in if the view
+        has not moved meanwhile. The UI thread only pastes the result."""
+        self._zoom_job = None
+        if (self.variations or self.compare_ab_mode or self.is_busy or not self.current_preview_source
+                or self._preview_pil is None or self._drag_start or Clock.get(self).running("zoom")):
+            if not self._drag_start and not Clock.get(self).running("zoom"):
+                self._redraw_preview_canvas()
+            return
+        plan = self._tile_plan(self._preview_pil, False, None)
+        if plan is None:
+            return
+        seq = getattr(self, "_view_seq", 0)
+        token = object()
+        self._fine_token = token
+
+        def work():
+            try:
+                out, vis = self._tile_pixels(plan)
+            except Exception:
+                return
+            self._post(apply, out, vis)
+
+        def apply(out, vis):
+            if (getattr(self, "_fine_token", None) is not token or self._preview_pil is not plan["pil"]
+                    or self.variations or self.compare_ab_mode or self.is_busy):
+                return
+            now = self._tile_plan(self._preview_pil, False, None)
+            if now is None or any(abs(now[k] - plan[k]) > 0.5 for k in ("ix0", "iy0", "dw")):
+                return
+            self._fine_seq = seq
+            try:
+                self._apply_tile(plan, out, vis)
+            except tk.TclError:
+                pass
+        threading.Thread(target=work, daemon=True).start()
+
+    def _place_frame_mask(self, needed):
+        """Bg-coloured bands around the frame hide the parts of an oversized tile."""
+        cv = self.preview_canvas
+        if not needed:
+            cv.delete("vmask")
+            return
+        cw, ch = self._preview_box()
+        vx0, vy0, vx1, vy1 = self._viewport()
+        rects = ((-2, -2, cw + 2, vy0), (-2, vy1, cw + 2, ch + 2), (-2, vy0, vx0, vy1), (vx1, vy0, cw + 2, vy1))
+        items = cv.find_withtag("vmask")
+        if len(items) != 4:
+            cv.delete("vmask")
+            for r in rects:
+                cv.create_rectangle(*r, fill=self.t["bg"], outline="", tags="vmask")
+        else:
+            for item, r in zip(items, rects):
+                cv.coords(item, *r)
+        cv.tag_raise("vmask", "img")
+
+    def _pan_view(self):
+        """Pan by moving the already-rendered tile when it still covers the frame."""
+        pil = self._preview_pil
+        tile = getattr(self, "_tile", None)
+        if pil is None:
+            return
+        ix0, iy0, dw, dh, (x0, y0, x1, y1) = self._view_geom(pil)
+        if tile and tile["pil"] is pil and abs(tile["dw"] - dw) < 0.5:
+            sx0, sy0 = ix0 + tile["tx0"], iy0 + tile["ty0"]
+            if sx0 <= x0 + 0.5 and sy0 <= y0 + 0.5 and sx0 + tile["w"] >= x1 - 0.5 and sy0 + tile["h"] >= y1 - 0.5:
+                items = self.preview_canvas.find_withtag("img")
+                if items:
+                    self.preview_canvas.coords(items[0], sx0, sy0)
+                    self._schedule_fine(220)
+                    return
+        self._view_frame(margin=160)
+
+    def _view_frame(self, margin=None):
+        """Coalesce motion into at most one quick frame per display refresh, then a quality pass."""
+        if getattr(self, "_view_pending", False):
+            return
+        self._view_pending = True
+
+        def run():
+            self._view_pending = False
+            if self.current_preview_source and not self.variations and not self.compare_ab_mode:
+                self._submit_fast(margin)
+            self._schedule_fine(220 if margin else 140)
+        self.after(8, run)
+
+    def _schedule_fine(self, ms=140):
+        if self._zoom_job is not None:
+            try:
+                self.after_cancel(self._zoom_job)
+            except Exception:
+                pass
+        self._zoom_job = self.after(ms, self._fine_async)
+
+    def _maybe_sharpen(self, display_w):
+        """Deep zoom: re-rasterise the vector source at the needed width in the background."""
+        vec = getattr(self, "_current_vec", None)
+        pil = self._preview_pil
+        if not vec or pil is None or not os.path.exists(vec) or display_w <= pil.width * 1.08:
+            return
+        need = int(min(7680, (display_w * 1.25 + 511) // 512 * 512))
+        if need <= pil.width or getattr(self, "_sharpening", None) == (vec, need):
+            return
+        self._sharpening = (vec, need)
+        src = self.current_preview_source
+
+        def work():
+            tmp = os.path.join(self._tmpdir, f"sharp-{os.getpid()}-{need}.png")
+            img = None
+            try:
+                subprocess.run(["rsvg-convert", "--unlimited", "-w", str(need), vec, "-o", tmp], check=True,
+                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=120)
+                img = Image.open(tmp).convert("RGB")
+                os.remove(tmp)
+            except Exception:
+                img = None
+            self._post(swap, img)
+
+        def swap(img):
+            self._sharpening = None
+            if img is None or self.current_preview_source != src or self.variations:
+                return
+            if abs(img.width / img.height - pil.width / pil.height) > 0.01:
+                return
+            self._preview_pil = img
+            self._log(f"[ZOOM] SVG → {img.width}×{img.height}")
+            if not self.is_busy:
+                self._fine_async()
+        threading.Thread(target=work, daemon=True).start()
 
     def _draw_compare(self, cw, ch):
         cv = self.preview_canvas
@@ -1923,7 +2287,14 @@ class Studio2026GUI(tk.Tk):
                        width=w - 60, justify="center")
 
     # ================================================================== preview: interaction
-    def _set_preview(self, source, pil_img=None, fit=None):
+    def _set_preview(self, source, pil_img=None, fit=None, vec=None):
+        if vec is None and source and source.endswith(".png"):
+            guess = source[:-4] + ".svg"
+            vec = guess if os.path.exists(guess) else None
+        elif vec is None and source and source.endswith(".svg"):
+            vec = source
+        self._current_vec = vec
+        self._sharpening = None
         if self.current_preview_source and self.current_preview_source != source:
             self.previous_preview_source = self.current_preview_source
             self._prev_preview_pil = self._preview_pil
@@ -1942,7 +2313,7 @@ class Studio2026GUI(tk.Tk):
         """Cross-fade from the blurred/previous picture to the new one. Frames are blended at
         a fixed count and turned into photos lazily, so each frame costs one small paste."""
         cv = self.preview_canvas
-        cv.delete("img", "shadow", "empty", "var", "ab", "busy")
+        cv.delete("img", "shadow", "corner", "vmask", "empty", "var", "ab", "busy")
         self._draw_image(rgba=new_rgba)
         self._draw_toolbar()
         new = self._shown_rgba
@@ -1970,13 +2341,13 @@ class Studio2026GUI(tk.Tk):
             cv.itemconfigure(item[0], image=img)
         animate(self, "reveal", 420, step, ease=ease_in_out)
 
-    def _load_preview_async(self, source):
+    def _load_preview_async(self, source, vec=None):
         def work():
             try:
                 img = self._decode_preview(source) if source.endswith(".png") else self._source_pil(source, None)
             except Exception:
                 img = None
-            self._post(self._set_preview, source, img)
+            self._post(lambda: self._set_preview(source, img, vec=vec))
         threading.Thread(target=work, daemon=True).start()
 
     def _exit_variations(self, redraw=True):
@@ -1992,34 +2363,58 @@ class Studio2026GUI(tk.Tk):
         self.variations = []
         self._var_rects = []
         self._log(f"[VAR] seed #{seed}")
-        self.current_preview_source = None
         self._shown_rgba = None
         self._set_preview(path, img)
-        self._add_history_thumb(self.selected_engine, self.selected_palette, seed, path, img)
+        self._add_history_thumb(self.selected_engine, self.selected_palette, seed, path, img,
+                                vec=getattr(self, "_current_vec", None))
 
     def _toggle_compare_ab(self):
         self.compare_ab_mode = not self.compare_ab_mode
+        self._fine_token = None
+        Clock.get(self).cancel("zoom")
         self._redraw_preview_canvas()
 
     def _set_zoom(self, z):
-        self.zoom_level = z
-        self.pan_x = self.pan_y = 0.0
-        self._fit_key = None
-        self._redraw_preview_canvas()
+        cx, cy = self._image_center()
+        self._zoom_to(z, (cx, cy), ms=300)
+
+    def _zoom_to(self, target, anchor, ms=150):
+        """Animated zoom that keeps the point under `anchor` fixed on screen."""
+        pil = self._preview_pil
+        if pil is None or not self.current_preview_source or self.variations:
+            self.zoom_level = target
+            self._redraw_preview_canvas()
+            return
+        target = max(1.0, min(4.0, target))
+        self._zoom_target = target
+        ix0, iy0, dw, dh, _vis = self._view_geom(pil)
+        mx, my = anchor
+        u, v = (mx - ix0) / dw, (my - iy0) / dh
+        z0 = self.zoom_level
+        vx0, vy0, vx1, vy1 = self._viewport()
+        aw, ah = vx1 - vx0, vy1 - vy0
+        s1 = min(aw / pil.width, ah / pil.height)
+
+        def step(e):
+            z = z0 + (target - z0) * e
+            self.zoom_level = z
+            ndw, ndh = pil.width * s1 * z, pil.height * s1 * z
+            self.pan_x = mx - u * ndw + ndw / 2 - (vx0 + vx1) / 2
+            self.pan_y = my - v * ndh + ndh / 2 - (vy0 + vy1) / 2
+            self._submit_fast()
+
+        def done():
+            self._update_summary()
+            self._draw_toolbar()
+            self._schedule_fine(60)
+        animate(self, "zoom", ms, step, ease=ease_out_cubic, done=done)
 
     def _on_preview_zoom(self, event):
-        if not self.current_preview_source or self.is_busy or self.variations:
+        if not self.current_preview_source or self.is_busy or self.variations or self.compare_ab_mode:
             return
-        factor = 1.15 if (event.num == 4 or getattr(event, "delta", 0) > 0) else 0.87
-        self.zoom_level = max(0.5, min(2.5, self.zoom_level * factor))
-        self._fit_key = None
-        self._update_summary()
-        if self._zoom_job is not None:
-            try:
-                self.after_cancel(self._zoom_job)
-            except Exception:
-                pass
-        self._zoom_job = self.after(120, self._redraw_preview_canvas)
+        factor = 1.2 if (event.num == 4 or getattr(event, "delta", 0) > 0) else 1 / 1.2
+        base = getattr(self, "_zoom_target", self.zoom_level) if Clock.get(self).running("zoom") else self.zoom_level
+        self._zoom_to(base * factor, (event.x, event.y), ms=160)
 
     def _on_pan_start(self, event):
         key, on = self._tb_key_at(event.x, event.y)
@@ -2038,15 +2433,17 @@ class Studio2026GUI(tk.Tk):
     def _on_pan_end(self, _event):
         if self._drag_start is not None:
             self._drag_start = None
+            self._schedule_fine(60)
 
     def _on_pan_move(self, event):
-        if self._drag_start and self.current_preview_source and not self.variations and not self.is_busy:
+        if self._drag_start and self.current_preview_source and not self.variations and not self.is_busy \
+                and self.zoom_level > 1.0 and not self.compare_ab_mode:
             dx, dy = event.x - self._drag_start[0], event.y - self._drag_start[1]
             self.pan_x += dx
             self.pan_y += dy
             self._drag_start = (event.x, event.y)
-            self.preview_canvas.move("img", dx, dy)
-            self.preview_canvas.move("shadow", dx, dy)
+            Clock.get(self).cancel("zoom")
+            self._pan_view()
 
     def _on_preview_motion(self, event):
         key, on = self._tb_key_at(event.x, event.y)
@@ -2066,6 +2463,10 @@ class Studio2026GUI(tk.Tk):
     # ================================================================== render animation
     def _start_busy_overlay(self):
         """The current picture softens into a blur while a glass card with a progress ring spins."""
+        if self.zoom_level != 1.0 and self.current_preview_source:
+            Clock.get(self).cancel("zoom")
+            self.zoom_level, self.pan_x, self.pan_y = 1.0, 0.0, 0.0
+            self._redraw_preview_canvas()
         b = {"t0": time.perf_counter(), "frames": {}, "blur_rgba": None, "base": self._shown_rgba}
         if self._shown_rgba is not None:
             src = self._shown_rgba
