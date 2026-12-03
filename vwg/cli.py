@@ -6,6 +6,8 @@ import sys
 from .i18n import tr
 from .palettes import build_unified_palettes
 from .engines_3d_pro import get_all_renderers
+from .catalog import series_prefix
+from .composer import xml_text
 from .postprocess import postprocess_svg_file, export_animated_html
 from .system_io import (
     ensure_output_subdirs, resolve_output_suffix, split_panorama_png,
@@ -51,7 +53,7 @@ def run_cli_mode(args):
             seed = int(input(tr("cli_prompt_seed")).strip() or str(random.randint(100000, 999999)))
         except ValueError:
             seed = random.randint(100000, 999999)
-        out_dir = os.path.expanduser(input(tr("cli_prompt_out")).strip() or "~/.Pictures/Wallpapers")
+        out_dir = os.path.expanduser(input(tr("cli_prompt_out")).strip() or "~/Pictures/Wallpapers")
         keep_svg, export_html = True, True
         if color_mode == "custom":
             print(tr("cli_custom_unsupported"))
@@ -72,29 +74,31 @@ def run_cli_mode(args):
         print(tr("cli_unknown_engine", engine=mode_type), file=sys.stderr)
         sys.exit(1)
 
-    sci_modes = ("map", "city", "world", "astro", "circuit", "abyss", "orbital",
-                 "quantum", "mycelium", "gravity", "chrono", "seismo", "cybernet", "biolume", "cymatics", "topo_classic")
-    if mode_type in sci_modes:
-        series_prefix = "carto"
-    elif mode_type in ("lorenz3d", "klein3d", "iso3d", "dla", "lenia"):
-        series_prefix = "dim3d"
-    else:
-        series_prefix = "aetheria"
-    prefix = f"{series_prefix}-{mode_type}"
+    prefix = f"{series_prefix(mode_type)}-{mode_type}"
+    fx = {
+        "symmetry": args.symmetry, "mood": args.mood,
+        "neon_glow": getattr(args, "glow", False), "film_grain": getattr(args, "grain", False),
+        "vignette": getattr(args, "vignette", False), "chromatic": getattr(args, "chromatic", False),
+        "scanlines": getattr(args, "scanlines", False), "clean_no_hud": getattr(args, "clean", False),
+        "duotone": getattr(args, "duotone", False), "paper": getattr(args, "paper", False),
+        "bloom": getattr(args, "bloom", 0.0), "exposure": getattr(args, "exposure", 0.0),
+        "contrast": getattr(args, "contrast", 0.0), "saturation": getattr(args, "saturation", 0.0),
+        "hue_shift": getattr(args, "hue", 0.0), "temperature": getattr(args, "temperature", 0.0),
+    }
     suffix = resolve_output_suffix(dirs, prefix, list(selected.keys()))
 
     last_png = None
     for name, palette in selected.items():
         pal_copy = dict(palette)
         if getattr(args, "signature", ""):
-            pal_copy["label"] = f"{args.signature} // {pal_copy['name']}"
+            pal_copy["label"] = f"{xml_text(args.signature)} // {pal_copy['name']}"
         base_name = f"{prefix}-{name}{suffix}"
         svg_path = os.path.join(dirs["svg"], f"{base_name}.svg")
         png_path = os.path.join(dirs["png"], f"{base_name}.png")
         html_path = os.path.join(dirs["html"], f"{base_name}.html")
 
         renderers[mode_type](width, height, seed, pal_copy, svg_path)
-        postprocess_svg_file(svg_path, symmetry=args.symmetry, mood=args.mood)
+        postprocess_svg_file(svg_path, palette=pal_copy, **fx)
 
         if export_html:
             try:

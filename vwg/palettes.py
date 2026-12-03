@@ -54,6 +54,16 @@ def build_custom_palette(bg_hex: str, accent_hex: str, secondary_hex: str, ink_h
 
 
 SMART_PAIRINGS = {
+    "physarum": ("biolume", "emerald", "luna", "parchment"),
+    "fluid": ("parchment", "noir", "sumie", "nordic"),
+    "galaxy": ("luna", "eclipse", "lavender", "midluna"),
+    "aurora": ("luna", "biolume", "emerald", "lavender"),
+    "truchet": ("bauhaus", "lavender", "terracotta", "cyberpunk"),
+    "circle_pack": ("emerald", "sakura", "solarized", "noir"),
+    "dunes": ("midsol", "terracotta", "mars", "sol"),
+    "field_lines": ("parchment", "blueprint", "phosphor", "noir"),
+    "ripple": ("lavender", "blueprint", "solarized", "eclipse"),
+    "retrowave": ("cyberpunk", "lavender", "volcanic", "amber"),
     "map": ("sol", "nordic", "parchment"),
     "city": ("blueprint", "noir", "sol"),
     "world": ("nordic", "sol", "midluna"),
@@ -98,6 +108,10 @@ CURATED_PRESETS = [
     ("Edo Woodblock Great Wave", "ukiyoe", "sumie", 183109, "none", "neutral", False),
     ("Turing Gray-Scott Morphogenesis", "reaction", "emerald", 619044, "quad", "neutral", False),
     ("Zürich 1968 Swiss Grid", "brutalism", "bauhaus", 196805, "none", "neutral", False),
+    ("Northern Lights over Lake", "aurora", "luna", 300417, "none", "neutral", False),
+    ("Grand-Design Spiral Galaxy", "galaxy", "eclipse", 510233, "none", "nocturne", True),
+    ("Physarum Living Network", "physarum", "biolume", 771902, "none", "aurora", True),
+    ("Outrun 1986 Horizon", "retrowave", "cyberpunk", 198600, "none", "cyber-bloom", True),
 ]
 
 

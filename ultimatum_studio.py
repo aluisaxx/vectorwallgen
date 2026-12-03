@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-VectorWallGen // STUDIO v14.0 — Modular Entry Point
+VectorWallGen // STUDIO v15.0 — Modular Entry Point
 GUI:  python3 ultimatum_studio.py [--lang pl|en]
 CLI:  python3 ultimatum_studio.py --cli [--lang pl|en]
 Auto: python3 ultimatum_studio.py --auto-wallpaper --type astro --mode auto
@@ -22,12 +22,30 @@ def main():
     parser.add_argument("--check", action="store_true", help="Check system dependencies and exit")
     parser.add_argument("--cli", action="store_true", help="Run interactive text-mode CLI")
     parser.add_argument("--auto-wallpaper", action="store_true", help="Generate and set wallpaper without GUI")
-    parser.add_argument("--type", default="map", help="Engine (51 available)")
+    parser.add_argument("--type", default="map", help="Engine key (76 available, see --list)")
+    parser.add_argument("--list", action="store_true", help="List all engines and exit")
     parser.add_argument("--mode", default="auto", help="Palette name or 'auto'")
     parser.add_argument("--symmetry", default="none",
-                        help="Symmetry: none, mirror-x, mirror-y, quad, kaleido-6, kaleido-8, tile-2x2")
+                        help="Symmetry: none, mirror-x, mirror-y, quad, kaleido-6, kaleido-8, kaleido-12, "
+                             "spiral-4, radial-echo, tile-2x2")
     parser.add_argument("--mood", default="neutral",
-                        help="Atmosphere mood: neutral, golden, nocturne, aurora, blueprint")
+                        help="Mood: neutral, golden, nocturne, aurora, blueprint, cyber-bloom, solar-flare, "
+                             "crt-amber, teal-orange, rose-dusk, deep-sea, ember")
+    fx = parser.add_argument_group("post-processing (v15)")
+    fx.add_argument("--bloom", type=float, default=0.0, help="HDR bloom strength 0-1.5")
+    fx.add_argument("--exposure", type=float, default=0.0, help="Exposure in EV, -1..1")
+    fx.add_argument("--contrast", type=float, default=0.0, help="Contrast -0.6..0.8")
+    fx.add_argument("--saturation", type=float, default=0.0, help="Saturation -1..1")
+    fx.add_argument("--hue", type=float, default=0.0, help="Hue shift in degrees")
+    fx.add_argument("--temperature", type=float, default=0.0, help="White balance -1 (cool) .. 1 (warm)")
+    fx.add_argument("--duotone", action="store_true", help="Palette tritone grade")
+    fx.add_argument("--paper", action="store_true", help="Embossed paper texture overlay")
+    fx.add_argument("--glow", action="store_true", help="Neon glow")
+    fx.add_argument("--grain", action="store_true", help="Film grain")
+    fx.add_argument("--vignette", action="store_true", help="Cinematic vignette")
+    fx.add_argument("--chromatic", action="store_true", help="Chromatic aberration")
+    fx.add_argument("--scanlines", action="store_true", help="CRT scanlines")
+    fx.add_argument("--clean", action="store_true", help="Clean canvas (no HUD)")
     parser.add_argument("--split", type=int, default=1, choices=(1, 2, 3),
                         help="Split panoramic PNG into 1, 2, or 3 monitor wallpapers")
     parser.add_argument("--signature", default="", help="Custom HUD footer signature text")
@@ -52,6 +70,12 @@ def main():
 
     if args.version:
         print(f"VectorWallGen v{APP_VERSION}")
+        return
+
+    if args.list:
+        from vwg.catalog import ENGINES_CATALOG
+        for key, cat, title, _desc in ENGINES_CATALOG:
+            print(f"  {cat.strip():4s} {key:16s} {i18n.loc(title)}")
         return
 
     if args.check:

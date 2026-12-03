@@ -195,15 +195,15 @@ ENGINES_CATALOG = [
      {"pl": "Teselacja hiperboliczna Poincarégo", "en": "Poincare Disk Hyperbolic Tessellation"},
      {"pl": "Geodezyjne łuki nieeuklidesowe wpisane w okrąg graniczny dysku Poincarégo",
       "en": "Non-Euclidean geodesic arcs inscribed within a Poincare hyperbolic boundary disk"}),
-    ("torus_knot", "3D",
+    ("torus_knot", "3D ",
      {"pl": "Węzeł torusowy 3D (p, q)", "en": "3D Parametric Torus Knot (p, q)"},
      {"pl": "Trójwymiarowy splot krzywej zamkniętej na powierzchni torusa z rzutem perspektywicznym",
       "en": "Three-dimensional closed curve wound on a torus surface with perspective projection"}),
-    ("mobius", "3D",
+    ("mobius", "3D ",
      {"pl": "Wstęga Möbiusa 3D", "en": "3D Mobius Non-Orientable Strip"},
      {"pl": "Jednostronna powierzchnia topologiczna 3D z siatką południków i równoleżników",
       "en": "Single-sided 3D topological manifold with meridian and parallel mesh lines"}),
-    ("icosahedron", "3D",
+    ("icosahedron", "3D ",
      {"pl": "Sfera geodezyjna 3D (Icosahedron)", "en": "3D Geodesic Subdivided Icosahedron"},
      {"pl": "Poddzielony dwudziestościan 3D z ukrytymi krawędziami tylnymi i węzłami sferycznymi",
       "en": "Subdivided 3D icosahedron with dashed hidden back-faces and spherical nodes"}),
@@ -263,5 +263,66 @@ ENGINES_CATALOG = [
      {"pl": "Szwajcarski brutalizm typograficzny", "en": "Swiss typographic brutalism"},
      {"pl": "Asymetryczny podzia\u0142 BSP i wielkoformatowa typografia Z\u00fcrich 1968",
       "en": "Asymmetric BSP modular grid and large Z\u00fcrich-1968 typography"}),
+    # ---- v15 engines
+    ("physarum", "3D ",
+     {"pl": "Physarum: sie\u0107 transportowa \u015bluzowca", "en": "Physarum slime-mould network"},
+     {"pl": "Symulacja agentowa chemotaksji (Jones 2010): \u017cywa sie\u0107 transportowa w pasmach izolinii",
+      "en": "Agent-based chemotaxis (Jones 2010) growing a living transport network, drawn as iso-bands"}),
+    ("fluid", "ART",
+     {"pl": "Stabilne p\u0142yny Naviera-Stokesa", "en": "Stable fluids (Navier-Stokes)"},
+     {"pl": "Solver Stama z konfinemencj\u0105 wirowo\u015bci i r\u00f3wnomiernie roz\u0142o\u017cone linie pr\u0105du",
+      "en": "Stam solver with vorticity confinement, evenly spaced tapered streamlines"}),
+    ("galaxy", "SCI",
+     {"pl": "Galaktyka spiralna (fala g\u0119sto\u015bci)", "en": "Spiral galaxy (density wave)"},
+     {"pl": "Logarytmiczne ramiona, pasma py\u0142u, obszary HII i zgrubienie centralne",
+      "en": "Logarithmic arms, dust lanes, HII regions and a glowing central bulge"}),
+    ("aurora", "ART",
+     {"pl": "Zorza polarna nad jeziorem", "en": "Aurora borealis over a lake"},
+     {"pl": "Fa\u0142duj\u0105ce si\u0119 kurtyny promieni 557/630 nm, g\u00f3ry i odbicie w tafli",
+      "en": "Folded 557/630 nm ray curtains, mountain silhouettes and a mirrored lake"}),
+    ("truchet", "PRO",
+     {"pl": "Wieloskalowe kafle Trucheta", "en": "Multiscale Truchet tiling"},
+     {"pl": "Podzia\u0142 drzewem czw\u00f3rkowym i pasmowe \u0142uki \u0107wiartkowe",
+      "en": "Quadtree subdivision with banded quarter-circle arcs"}),
+    ("circle_pack", "ART",
+     {"pl": "Upakowanie k\u00f3\u0142", "en": "Circle packing"},
+     {"pl": "Losowe upakowanie sterowane szumem z koncentrycznymi pier\u015bcieniami",
+      "en": "Noise-weighted random packing with concentric ring ornaments"}),
+    ("dunes", "SCI",
+     {"pl": "Pole wydm eolicznych", "en": "Aeolian dune field"},
+     {"pl": "Asymetryczne grzbiety wydm wzd\u0142u\u017c wiatru i pasma hipsometryczne",
+      "en": "Wind-aligned asymmetric dune ridges with hypsometric bands"}),
+    ("field_lines", "SCI",
+     {"pl": "Linie pola elektrycznego", "en": "Electric field lines"},
+     {"pl": "Linie si\u0142 Coulomba \u015bledzone RK4 i powierzchnie ekwipotencjalne",
+      "en": "RK4-traced Coulomb lines of force with equipotential contours"}),
+    ("ripple", "ART",
+     {"pl": "Interferencja fal", "en": "Wave interference"},
+     {"pl": "Superpozycja fal z koherentnych \u017ar\u00f3de\u0142 punktowych (Huygens)",
+      "en": "Superposed waves from coherent point sources (Huygens)"}),
+    ("retrowave", "ART",
+     {"pl": "Retrowave / Outrun", "en": "Retrowave / Outrun horizon"},
+     {"pl": "Pasiaste s\u0142o\u0144ce, druciane g\u00f3ry i perspektywiczna siatka",
+      "en": "Striped sun, wireframe mountains and a perspective grid floor"}),
 ]
 
+
+
+
+# Output file series per engine. The legacy lists keep pre-v15 file names stable;
+# newer engines follow their catalog category.
+_LEGACY_CARTO = {"map", "city", "world", "astro", "circuit", "abyss", "orbital", "quantum", "mycelium",
+                 "gravity", "chrono", "seismo", "cybernet", "biolume", "cymatics", "topo_classic"}
+_LEGACY_DIM3D = {"lorenz3d", "klein3d", "iso3d", "dla", "lenia"}
+_LEGACY_OTHER = {"magnetosphere", "sonar", "feynman", "kepler_orrery", "mobius", "torus_knot", "icosahedron"}
+
+
+def series_prefix(engine: str) -> str:
+    if engine in _LEGACY_CARTO:
+        return "carto"
+    if engine in _LEGACY_DIM3D:
+        return "dim3d"
+    if engine in _LEGACY_OTHER:
+        return "aetheria"
+    cat = next((e[1].strip() for e in ENGINES_CATALOG if e[0] == engine), "")
+    return {"SCI": "carto", "3D": "dim3d"}.get(cat, "aetheria")

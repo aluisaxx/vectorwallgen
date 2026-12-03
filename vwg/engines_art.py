@@ -67,58 +67,6 @@ def gen_vortex(W, H, seed, pal, out_svg):
     c.render(out_svg)
 
 
-def gen_attractor(W, H, seed, pal, out_svg):
-    rng = random.Random(seed)
-    c = CanvasComposer(W, H, seed, pal, "gallery", "STRANGE ATTRACTOR // PHASE-SPACE DENSITY", "NONLINEAR DYNAMICAL SYSTEM")
-    sc = c.sc
-    presets = [(-1.4, 1.6, 1.0, 0.7), (1.7, 1.7, 0.6, 1.2), (-1.7, 1.8, -0.9, -0.4), (-1.8, -2.0, -0.5, -0.9), (1.4, -2.3, 2.4, -2.1)]
-    base_a, base_b, base_c, base_d = rng.choice(presets)
-    a, b = base_a + rng.uniform(-0.14, 0.14), base_b + rng.uniform(-0.14, 0.14)
-    cc, d = base_c + rng.uniform(-0.14, 0.14), base_d + rng.uniform(-0.14, 0.14)
-
-    gw, gh = 220, 130
-    hist = [[0] * gw for _ in range(gh)]
-    x, y, max_hit = 0.1, 0.1, 1
-    for step in range(180000):
-        nx = math.sin(a * y) + cc * math.cos(a * x)
-        ny = math.sin(b * x) + d * math.cos(b * y)
-        x, y = nx, ny
-        if step > 100:
-            gx = int(((x + 2.8) / 5.6) * (gw - 1))
-            gy = int(((y + 2.8) / 5.6) * (gh - 1))
-            if 0 <= gx < gw and 0 <= gy < gh:
-                v = hist[gy][gx] + 1
-                hist[gy][gx] = v
-                if v > max_hit:
-                    max_hit = v
-
-    cw_cell, ch_cell = c.cw / gw, c.ch / gh
-    low_dots, mid_dots, high_dots = [], [], []
-    log_max = math.log(max_hit + 1.0)
-    for j in range(gh):
-        cy_p = c.y0 + (j + 0.5) * ch_cell
-        for i in range(gw):
-            hits = hist[j][i]
-            if hits == 0:
-                continue
-            cx_p = c.x0 + (i + 0.5) * cw_cell
-            norm = math.log(hits + 1.0) / log_max
-            r = (0.8 + norm * 3.8) * sc
-            if norm > 0.68:
-                high_dots.append(f'<circle cx="{cx_p:.1f}" cy="{cy_p:.1f}" r="{r:.2f}"/>')
-            elif norm > 0.34:
-                mid_dots.append(f'<circle cx="{cx_p:.1f}" cy="{cy_p:.1f}" r="{r:.2f}"/>')
-            else:
-                low_dots.append(f'<circle cx="{cx_p:.1f}" cy="{cy_p:.1f}" r="{r*0.75:.2f}"/>')
-    if low_dots:
-        c.add(f'<g fill="{pal["muted"]}" opacity="0.45">{"".join(low_dots)}</g>')
-    if mid_dots:
-        c.add(f'<g class="pulse-node" fill="{pal["secondary"]}" opacity="0.72">{"".join(mid_dots)}</g>')
-    if high_dots:
-        c.add(f'<g fill="{pal["accent"]}" opacity="0.90">{"".join(high_dots)}</g>')
-    c.render(out_svg)
-
-
 def gen_penrose(W, H, seed, pal, out_svg):
     rng = random.Random(seed)
     c = CanvasComposer(W, H, seed, pal, "gallery", "PENROSE P3 // APERIODIC QUASICRYSTAL", "5-FOLD ROTATIONAL SYMMETRY")

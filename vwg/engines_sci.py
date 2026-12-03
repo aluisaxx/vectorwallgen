@@ -6,7 +6,7 @@ from .geometry import (
     generate_name, build_hud_bars, build_hud_curve, build_hud_scatter,
     build_hud_radar, solve_kepler
 )
-from .composer import svg_header_and_frame, svg_footer_hud, build_involute_gear_svg
+from .composer import svg_header_and_frame, svg_footer_hud, build_involute_gear_svg, write_svg
 
 if HAS_NUMPY:
     import numpy as np
@@ -284,8 +284,7 @@ def render_mode_map(W, H, seed, palette, out_svg, gpx_path: str = ""):
         f"MAG DECL +{mag_decl}°E  //  74 ISOHYPSES",
         "SCALE 1:25,000", widget
     ))
-    with open(out_svg, "w", encoding="utf-8") as fh:
-        fh.write("\n".join(parts))
+    write_svg(out_svg, "\n".join(parts))
 
 
 def render_mode_city(W, H, seed, palette, out_svg):
@@ -512,8 +511,7 @@ def render_mode_city(W, H, seed, palette, out_svg):
         f"BRIDGES: {len(artery_xs)}  //  TRANSFER HUBS: {len(stations)}",
         "SCALE 1:10,000", widget
     ))
-    with open(out_svg, "w", encoding="utf-8") as fh:
-        fh.write("\n".join(parts))
+    write_svg(out_svg, "\n".join(parts))
 
 
 def render_mode_world(W, H, seed, palette, out_svg):
@@ -740,8 +738,7 @@ def render_mode_world(W, H, seed, palette, out_svg):
         "SUBDUCTION + RIDGES  //  CORIOLIS ADVECTION",
         "SCALE 1:15,000,000", widget
     ))
-    with open(out_svg, "w", encoding="utf-8") as fh:
-        fh.write("\n".join(parts))
+    write_svg(out_svg, "\n".join(parts))
 
 
 def render_mode_astro(W, H, seed, palette, out_svg):
@@ -892,8 +889,7 @@ def render_mode_astro(W, H, seed, palette, out_svg):
         "KEPLER EQ: M = E - e·sin(E)  //  14 MESSIER/NGC",
         "MAG LIMIT +14.8", widget
     ))
-    with open(out_svg, "w", encoding="utf-8") as fh:
-        fh.write("\n".join(parts))
+    write_svg(out_svg, "\n".join(parts))
 
 
 def render_mode_circuit(W, H, seed, palette, out_svg):
@@ -1069,8 +1065,7 @@ def render_mode_circuit(W, H, seed, palette, out_svg):
         f"LEE/A* AUTOROUTED: {routed_count}  //  H-TREE + THERMAL",
         "SCALE 10,000:1", widget
     ))
-    with open(out_svg, "w", encoding="utf-8") as fh:
-        fh.write("\n".join(parts))
+    write_svg(out_svg, "\n".join(parts))
 
 
 def render_mode_abyss(W, H, seed, palette, out_svg):
@@ -1182,8 +1177,7 @@ def render_mode_abyss(W, H, seed, palette, out_svg):
         "48 ISOBATHS  //  BLACK SMOKERS + FRACTURES",
         "SCALE 1:50,000", widget
     ))
-    with open(out_svg, "w", encoding="utf-8") as fh:
-        fh.write("\n".join(parts))
+    write_svg(out_svg, "\n".join(parts))
 
 
 def render_mode_orbital(W, H, seed, palette, out_svg):
@@ -1296,8 +1290,7 @@ def render_mode_orbital(W, H, seed, palette, out_svg):
         "24 HABITAT SECTORS  //  L1-L5 ROCHE RELAYS",
         "SCALE 1:1,000,000,000", widget
     ))
-    with open(out_svg, "w", encoding="utf-8") as fh:
-        fh.write("\n".join(parts))
+    write_svg(out_svg, "\n".join(parts))
 
 
 def render_mode_quantum(W, H, seed, palette, out_svg):
@@ -1416,8 +1409,7 @@ def render_mode_quantum(W, H, seed, palette, out_svg):
         "BETHE-BLOCH SPIRALS  //  CHERENKOV CONES",
         "DETECTOR SCALE 1:25", widget
     ))
-    with open(out_svg, "w", encoding="utf-8") as fh:
-        fh.write("\n".join(parts))
+    write_svg(out_svg, "\n".join(parts))
 
 
 def render_mode_mycelium(W, H, seed, palette, out_svg):
@@ -1531,8 +1523,7 @@ def render_mode_mycelium(W, H, seed, palette, out_svg):
         f"SPACE COLONIZATION  //  {len(nodes)} SEGMENTS",
         "MURRAY LAW r_p³ = Σ r_c³", widget
     ))
-    with open(out_svg, "w", encoding="utf-8") as fh:
-        fh.write("\n".join(parts))
+    write_svg(out_svg, "\n".join(parts))
 
 
 def render_mode_gravity(W, H, seed, palette, out_svg):
@@ -1662,8 +1653,7 @@ def render_mode_gravity(W, H, seed, palette, out_svg):
         "4TH-ORDER RUNGE-KUTTA  //  EQUIPOTENTIAL",
         "GRAVITATIONAL BRAID", widget
     ))
-    with open(out_svg, "w", encoding="utf-8") as fh:
-        fh.write("\n".join(parts))
+    write_svg(out_svg, "\n".join(parts))
 
 
 def render_mode_chrono(W, H, seed, palette, out_svg):
@@ -1741,8 +1731,7 @@ def render_mode_chrono(W, H, seed, palette, out_svg):
         "7 INVOLUTE GEARS  //  SWISS LEVER + EOT CAM",
         "SCALE 10:1", widget
     ))
-    with open(out_svg, "w", encoding="utf-8") as fh:
-        fh.write("\n".join(parts))
+    write_svg(out_svg, "\n".join(parts))
 
 
 def render_mode_seismo(W, H, seed, palette, out_svg):
@@ -1847,8 +1836,7 @@ def render_mode_seismo(W, H, seed, palette, out_svg):
         "6 STATIONS  //  REFRACTED P/S WAVEFRONTS",
         "CROSS-SECTION 1:50,000", widget
     ))
-    with open(out_svg, "w", encoding="utf-8") as fh:
-        fh.write("\n".join(parts))
+    write_svg(out_svg, "\n".join(parts))
 
 
 def render_mode_cybernet(W, H, seed, palette, out_svg):
@@ -1931,8 +1919,7 @@ def render_mode_cybernet(W, H, seed, palette, out_svg):
         f"SUBSEA TRUNKS: {link_count}  //  WALKER-DELTA LEO",
         "BGP / MPLS TELEMETRY", widget
     ))
-    with open(out_svg, "w", encoding="utf-8") as fh:
-        fh.write("\n".join(parts))
+    write_svg(out_svg, "\n".join(parts))
 
 
 def render_mode_biolume(W, H, seed, palette, out_svg):
@@ -2020,8 +2007,7 @@ def render_mode_biolume(W, H, seed, palette, out_svg):
         f"VORONOI MEMBRANES: 42  //  NODES: {len(synapses)}",
         "MAGNIFICATION 400X", widget
     ))
-    with open(out_svg, "w", encoding="utf-8") as fh:
-        fh.write("\n".join(parts))
+    write_svg(out_svg, "\n".join(parts))
 
 
 def render_mode_cymatics(W, H, seed, palette, out_svg):
@@ -2091,8 +2077,7 @@ def render_mode_cymatics(W, H, seed, palette, out_svg):
         f"EIGENMODES N={n_mode}, M={m_mode}, K={k_mode}",
         "ACOUSTIC PLATE 1:1", widget
     ))
-    with open(out_svg, "w", encoding="utf-8") as fh:
-        fh.write("\n".join(parts))
+    write_svg(out_svg, "\n".join(parts))
 
 
 def render_mode_topo_classic(W, H, seed, palette, out_svg):
@@ -2227,6 +2212,5 @@ def render_mode_topo_classic(W, H, seed, palette, out_svg):
         f"MAG DECL +{mag_decl}°E  //  60 CONTOUR LAYERS",
         "SCALE 1:25,000", widget
     ))
-    with open(out_svg, "w", encoding="utf-8") as fh:
-        fh.write("\n".join(parts))
+    write_svg(out_svg, "\n".join(parts))
 

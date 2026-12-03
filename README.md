@@ -1,10 +1,10 @@
 # VectorWallGen
 
-Procedural 5K/8K vector and live HTML5 wallpaper studio for Linux. Generates crisp, resolution-independent scientific simulations, cartographic maps, mathematical fractals, and animated browser wallpapers across **66 generative engines** and **24 curated color palettes** (plus custom 4-HEX palettes).
+Procedural 5K/8K vector and live HTML5 wallpaper studio for Linux. Generates crisp, resolution-independent scientific simulations, cartographic maps, mathematical fractals, and animated browser wallpapers across **76 generative engines** and **24 curated color palettes** (plus custom 4-HEX palettes).
 
 ## Features
 
-- **66 Generative Engines across 4 Categories (`SCI`, `ART`, `3D/Life`, `PRO`):**
+- **76 Generative Engines across 4 Categories (`SCI`, `ART`, `3D/Life`, `PRO`):**
   - **SCI:** Alpine hydrological erosion (with optional `.gpx` track overlay), classic NW 315° relief cartography (`topo_classic`), A*-routed urban masterplans, Coriolis tectonic world atlases, Keplerian ephemerides with H-R diagrams, 2nm VLSI silicon dies, hadal bathymetry, O'Neill orbital rings, particle collider bubble chambers, Runions morphogenesis, bioluminescent neural & mycelium networks (`biolume`), Chladni acoustic resonance with FFT harmonics (`cymatics`), RK4 N-body choreographies, involute tourbillon horology, P/S-wave seismology, global subsea/LEO fiber networks, and additional scientific/engineering simulations.
   - **ART:** 2D Biot-Savart vortex dynamics, Clifford/De Jong strange attractors, Penrose P3 quasicrystals, Gray-Scott Turing reaction-diffusion, Lloyd Voronoi tessellations, curl-noise flow fields, Reynolds boids, stochastic L-systems, Bauhaus grids, Ukiyo-e woodblock waves, Vasarely Op-Art, Gothic stained-glass roses, Wilson mazes with BFS solver, multi-pendulum harmonographs, MHD coronal loops, alpine FBM ridges, Vogel phyllotaxis, Miura-ori origami, Snell optical caustics, Huygens-Fresnel diffraction, and additional generative art engines.
   - **3D / Artificial Life:** 3D Lorenz attractors, non-orientable Klein bottles, isometric geological cross-sections, diffusion-limited aggregation (DLA), Lenia continuous cellular automata, and additional 3D/life generators.
@@ -25,6 +25,14 @@ Procedural 5K/8K vector and live HTML5 wallpaper studio for Linux. Generates cri
   - Optional `systemd --user` hourly timer to automatically rotate wallpapers through the solar cycle (`SOL` → `MIDSOL` → `MIDLUNA` → `LUNA`).
 - **Bilingual Interface (PL / EN):** Instant live language switcher in the GUI and `--lang pl|en` CLI flag, plus Bash/Zsh tab completions and a `man` page.
 
+## What's new in v15.0
+
+- **10 new engines:** `physarum` (slime-mould transport network), `fluid` (Navier-Stokes stable fluids with streamlines), `galaxy` (spiral density-wave galaxy), `aurora` (aurora borealis over a lake), `truchet`, `circle_pack`, `dunes`, `field_lines` (electric field + equipotentials), `ripple` (wave interference) and `retrowave`. The `attractor` engine was rewritten: it now always finds a chaotic orbit and draws smooth density bands.
+- **Colour grade & optics:** exposure, contrast, saturation, hue, temperature, HDR bloom, real RGB chromatic aberration, palette tritone, embossed paper texture and 4 new split-tone moods (`teal-orange`, `rose-dusk`, `deep-sea`, `ember`). All are also CLI flags (`--bloom 0.8 --exposure 0.2 --duotone ...`).
+- **True symmetry:** mirror, quad and kaleidoscope modes now cut and reflect only the artwork, so the frame and text stay readable.
+- **Smoother studio:** renders run in worker processes (the window never freezes), previews decode in the background and crossfade in, toasts, animated tabs and buttons, a render progress bar, and **Variations ×4** (`Ctrl+E`) to pick the best of four seeds.
+- **Fixes:** 9 engines produced SVGs that `rsvg-convert` rejected when the palette name contained `&`; "clean canvas" mode did nothing on most engines; the window was taller than 1080p screens and hid the render buttons; the 3D/Life filter missed 3 engines; the default output folder was the hidden `~/.Pictures`.
+
 ## Requirements
 
 - Linux with Python 3.8+
@@ -34,29 +42,30 @@ Procedural 5K/8K vector and live HTML5 wallpaper studio for Linux. Generates cri
 
 ## Project Structure
 
-VectorWallGen v14.0 is organized into a modular Python package (`vwg/`) with a lightweight entry point (`ultimatum_studio.py`), making it straightforward to add new generative engines, palettes, or desktop integrations:
+VectorWallGen v15.0 is organized into a modular Python package (`vwg/`) with a lightweight entry point (`ultimatum_studio.py`), making it straightforward to add new generative engines, palettes, or desktop integrations:
 
 ```text
 vectorwallgen/
 ├── ultimatum_studio.py       # Lightweight CLI & GUI entry point
-├── install.sh                # Distribution-aware Linux installer, upgrade sync & XDG/KDE cache refresh (v14.0)
+├── install.sh                # Distribution-aware Linux installer, upgrade sync & XDG/KDE cache refresh (v15.0)
 ├── LICENSE                   # GNU General Public License v3.0
 ├── README.md                 # Project documentation
 └── vwg/
-    ├── __init__.py           # Package metadata and version constants (v14.0)
+    ├── __init__.py           # Package metadata and version constants (v15.0)
     ├── i18n.py               # PL/EN localization dictionaries and translation helpers
     ├── palettes.py           # 24 curated palettes, custom RGB builder, and starter presets
-    ├── catalog.py            # Bilingual catalog metadata for all 66 generative engines
+    ├── catalog.py            # Bilingual catalog metadata for all 76 generative engines
     ├── geometry.py           # Marching squares, Catmull-Rom splines, FBM/Curl noise, GPX & HUD charts
     ├── composer.py           # UTM frame templates, CanvasComposer, and involute gear builders
-    ├── postprocess.py        # Symmetries (incl. kaleido-12/spiral-4/radial-echo), moods, optical SVG filters & HTML5 export
+    ├── postprocess.py        # Symmetries (incl. kaleido-12/spiral-4/radial-echo), moods & optical SVG filters
+    ├── live_html.py          # HTML5 live wallpaper export (animations, clock/solar HUD, shortcuts)
     ├── system_io.py          # Wayland/X11 wallpaper setters, multi-monitor split & systemd timer
     ├── engines_sci.py        # Scientific, cartographic, and engineering engines (SCI)
     ├── engines_art.py        # Generative art and physics simulation engines (ART)
     ├── engines_3d_pro.py     # 3D/Artificial Life & PRO engines + unified renderer registry
     ├── engines_extra.py      # Additional SCI, ART, 3D/Life & PRO procedural engines
     ├── widgets.py            # Custom rounded vector PillButton and HoverTooltip UI widgets
-    ├── gui.py                # Modern Tkinter studio GUI (v14.0) with search, DPI scaling, live preview & A/B view
+    ├── gui.py                # Modern Tkinter studio GUI (v15.0) with search, DPI scaling, live preview & A/B view
     └── cli.py                # Interactive terminal CLI and headless auto-wallpaper runner
 ```
 
@@ -68,6 +77,33 @@ chmod +x install.sh
 vectorwallgen
 ```
 
+## HTML5 Live Wallpaper
+
+Every render also writes `html/<name>.html`: a single self-contained file with the SVG inlined and animated (flowing dashes, pulsing nodes, orbiting bodies, sky rotation, swaying wave layers and a turbulence "breathing" filter on contour lines), plus a clock with day/night phase and a control bar.
+
+Keyboard shortcuts in the viewer:
+
+| Key | Action |
+| --- | --- |
+| `Space` / `P` | Pause / resume |
+| `H` | Hide / show HUD |
+| `F` | Fullscreen |
+| `S` | Save the current frame as SVG |
+| `+` / `-` (or arrows) | Faster / slower, `0` resets to 1.0x |
+| `C` / `D` | Clock / day-night colour cycle |
+| `L` | Low-power mode (turns off the contour wave filter) |
+| `?` | Help overlay |
+
+URL options, handy for wallpaper tools that load a local page: `file.html?speed=2&hud=0&clock=0&solar=0&lite=1&paused=1`.
+
+Convert an existing SVG without re-rendering:
+
+```bash
+python3 ultimatum_studio.py --html-only ~/Pictures/Wallpapers/svg/carto-map-luna.svg --palette-name luna --html-speed 1.5
+```
+
+CLI renders accept `--html-speed`, `--no-solar` and `--no-clock`.
+
 ## Wallpapers
 
 <img width="5120" height="2880" alt="carto-astro-cyberpunk" src="https://github.com/user-attachments/assets/bad8feb2-5449-418d-b3da-fd12a393e156" />
@@ -78,4 +114,4 @@ vectorwallgen
 
 ## Credits
 
-Built in collaboration with Google Gemini. tbh ai made it completely
+Built in collaboration with Claude. tbh ai made it completely

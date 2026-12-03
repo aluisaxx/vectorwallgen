@@ -1,7 +1,7 @@
 import math
 import random
 from .geometry import catmull_rom_svg, generate_name, build_hud_bars, build_hud_curve
-from .composer import svg_header_and_frame, svg_footer_hud, CanvasComposer
+from .composer import svg_header_and_frame, svg_footer_hud, CanvasComposer, write_svg
 
 
 # --- SCI (+4) ---
@@ -66,8 +66,7 @@ def render_mode_magnetosphere(W, H, seed, palette, out_svg):
     px0, py0 = margin + int(22 * sc), margin + int(22 * sc)
     widget = build_hud_bars(px0, py0, pw, ph, sc, palette, flux_vals, "VAN ALLEN RADIATION BELTS", "SOLAR WIND 480 KM/S // IMF Bz -6.4 nT")
     parts.extend(svg_footer_hud(W, H, sc, margin, palette, seed, "MAGNETOSPHERE", f"DIPOLE TILT {math.degrees(tilt):+.1f}° // L-SHELLS 1.4..7.2", "BOW SHOCK + MAGNETOTAIL", "SCALE 1:64,000,000", widget))
-    with open(out_svg, "w", encoding="utf-8") as fh:
-        fh.write("\n".join(parts))
+    write_svg(out_svg, "\n".join(parts))
 
 
 def render_mode_sonar(W, H, seed, palette, out_svg):
@@ -112,8 +111,7 @@ def render_mode_sonar(W, H, seed, palette, out_svg):
     px0, py0 = margin + int(22 * sc), margin + int(22 * sc)
     widget = build_hud_curve(px0, py0, pw, ph, sc, palette, [(lofar, palette["water"], 1.35)], "LOFAR HYDROPHONE SPECTRUM", "PING 3.5 kHz // 9 CONTACTS TRACKED")
     parts.extend(svg_footer_hud(W, H, sc, margin, palette, seed, "SONAR-PPI", "ACTIVE HYDROACOUSTIC SWEEP", "SOUND VELOCITY 1,482 M/S", "RANGE 12 KM", widget))
-    with open(out_svg, "w", encoding="utf-8") as fh:
-        fh.write("\n".join(parts))
+    write_svg(out_svg, "\n".join(parts))
 
 
 def render_mode_feynman(W, H, seed, palette, out_svg):
@@ -166,8 +164,7 @@ def render_mode_feynman(W, H, seed, palette, out_svg):
     px0, py0 = margin + int(22 * sc), margin + int(22 * sc)
     widget = build_hud_curve(px0, py0, pw, ph, sc, palette, [(cross_sec, palette["accent"], 1.4)], "BREIT-WIGNER RESONANCE σ(E)", "Z⁰ PEAK 91.187 GeV // α = 1/137.036")
     parts.extend(svg_footer_hud(W, H, sc, margin, palette, seed, "QED-FEYNMAN", "6 SCATTERING AMPLITUDES", "PERTURBATIVE LOOP ORDER O(α²)", "UNITARITY MATRIX", widget))
-    with open(out_svg, "w", encoding="utf-8") as fh:
-        fh.write("\n".join(parts))
+    write_svg(out_svg, "\n".join(parts))
 
 
 def render_mode_kepler_orrery(W, H, seed, palette, out_svg):
@@ -209,8 +206,7 @@ def render_mode_kepler_orrery(W, H, seed, palette, out_svg):
     px0, py0 = margin + int(22 * sc), margin + int(22 * sc)
     widget = build_hud_bars(px0, py0, pw, ph, sc, palette, periods, "KEPLER HARMONIC LAW T² ∝ a³", "8 ORBITAL BODIES // LAPLACE 4:2:1 RESONANCE")
     parts.extend(svg_footer_hud(W, H, sc, margin, palette, seed, "ORRERY-ASTRO", "CELESTIAL MECHANICS // 8 PLANETS", "SYZYGY ALIGNMENT TELEMETRY", "EPHEMERIS J2000", widget))
-    with open(out_svg, "w", encoding="utf-8") as fh:
-        fh.write("\n".join(parts))
+    write_svg(out_svg, "\n".join(parts))
 
 
 # --- ART (+4) ---

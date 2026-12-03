@@ -1,19 +1,26 @@
 import colorsys
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import as_completed
 import json
 import os
+import queue
 import random
 import shutil
 import subprocess
+import tempfile
 import threading
+import time
+from math import sin as math_sin
 import tkinter as tk
 from tkinter import colorchooser, filedialog, messagebox, ttk
 
 try:
-    from PIL import Image, ImageTk
+    from PIL import Image, ImageTk, ImageEnhance, ImageDraw
     HAS_PIL = True
 except ImportError:
     HAS_PIL = False
+
+_LANCZOS = getattr(getattr(Image, "Resampling", Image), "LANCZOS", None) if HAS_PIL else None
+_BILINEAR = getattr(getattr(Image, "Resampling", Image), "BILINEAR", None) if HAS_PIL else None
 
 from . import i18n
 from .i18n import tr, loc, CONFIG_DIR, STATE_FILE
@@ -21,15 +28,15 @@ from .palettes import (
     build_unified_palettes, build_custom_palette, SMART_PAIRINGS,
     CURATED_PRESETS, PALETTE_CATALOG
 )
-from .catalog import ENGINES_CATALOG
-from .engines_3d_pro import get_all_renderers
-from .postprocess import postprocess_svg_file, export_animated_html
+from .catalog import ENGINES_CATALOG, series_prefix
+from .composer import xml_text
+from .render_worker import render_job, get_pool, warm_up_pool, shutdown_pool
 from .system_io import (
     ensure_output_subdirs, resolve_output_suffix, split_panorama_png,
     install_systemd_diurnal_timer, remove_systemd_diurnal_timer,
     is_systemd_timer_active, set_linux_wallpaper, copy_png_to_clipboard
 )
-from .widgets import HoverTooltip, PillButton
+from .widgets import HoverTooltip, PillButton, ShimmerBar, ToastStack, Tween, lerp_hex, ease_in_out
 
 class Studio2026GUI(tk.Tk):
     def __init__(self):
@@ -54,8 +61,13 @@ class Studio2026GUI(tk.Tk):
             pass
 
         self.title(tr("app_title"))
-        self.geometry(f"{int(1680 * min(1.25, self.ui_scale))}x{int(1020 * min(1.25, self.ui_scale))}")
-        self.minsize(1260, 820)
+        # Fit the window to the actual screen (the old fixed 1932x1173 overflowed 1080p displays
+        # and hid the render buttons), centred, with a sensible minimum.
+        scr_w, scr_h = self.winfo_screenwidth(), self.winfo_screenheight()
+        win_w = min(int(1680 * min(1.25, self.ui_scale)), int(scr_w * 0.94))
+        win_h = min(int(1020 * min(1.25, self.ui_scale)), int(scr_h * 0.90))
+        self.geometry(f"{win_w}x{win_h}+{max(0, (scr_w - win_w) // 2)}+{max(0, (scr_h - win_h) // 3)}")
+        self.minsize(min(1180, win_w), min(720, win_h))
 
         # 2026 Obsidian Glass / Studio Color Tokens
         self.c_bg = "#090C12"
@@ -106,6 +118,21 @@ class Studio2026GUI(tk.Tk):
         self.history_items = []
         self.history_thumbs = []
 
+        # v15 runtime state
+        self._ui_q = queue.Queue()
+        self._tmpdir = tempfile.mkdtemp(prefix="vwg-session-")
+        self._preview_pil = None          # decoded current preview (PIL), <= 2560 px wide
+        self._prev_preview_pil = None     # previous preview for A/B compare
+        self._shown_pil = None            # what is on screen right now (for crossfades)
+        self._fade = None
+        self._busy_t0 = 0.0
+        self._overlay_job = None
+        self._overlay_phase = 0.0
+        self._dim_tk = None
+        self.variations = []              # [(seed, PIL image)]
+        self._var_rects = []
+        self._tab_indicator = None
+
         # Tk state variables
         self.width_var = tk.StringVar(value="5120")
         self.height_var = tk.StringVar(value="2880")
@@ -127,6 +154,10 @@ class Studio2026GUI(tk.Tk):
         self.vignette_var = tk.BooleanVar(value=False)
         self.clean_no_hud_var = tk.BooleanVar(value=False)
         self.keep_svg_var = tk.BooleanVar(value=True)
+        self.duotone_var = tk.BooleanVar(value=False)
+        self.paper_var = tk.BooleanVar(value=False)
+        self.grade_vars = {k: tk.DoubleVar(value=0.0) for k in
+                           ("exposure", "contrast", "saturation", "hue_shift", "temperature", "bloom")}
         self.cat_filter_var = tk.StringVar(value="ALL")
         self.search_var = tk.StringVar()
         self.lang_var = tk.StringVar(value=i18n.get_lang())
@@ -152,6 +183,36 @@ class Studio2026GUI(tk.Tk):
         self._bind_inspector_wheel_once()
         self._load_app_state()
         self._bind_shortcuts()
+        self.protocol("WM_DELETE_WINDOW", self._on_close)
+        self.after(30, self._pump_ui_queue)
+        self.after(120, lambda: self._switch_tab(self.active_tab, animate=False))
+        self.after(400, warm_up_pool)
+
+    # ------------------------------------------------------------------ thread -> UI bridge
+    def _post(self, fn, *args):
+        """Schedule fn(*args) on the Tk main thread (safe to call from any thread)."""
+        self._ui_q.put((fn, args))
+
+    def _pump_ui_queue(self):
+        try:
+            for _ in range(64):
+                fn, args = self._ui_q.get_nowait()
+                try:
+                    fn(*args)
+                except Exception as exc:  # never let a UI callback kill the pump
+                    self._log(f"[UI] {type(exc).__name__}: {exc}")
+        except queue.Empty:
+            pass
+        self.after(30, self._pump_ui_queue)
+
+    def _on_close(self):
+        try:
+            self._save_app_state()
+        except Exception:
+            pass
+        shutdown_pool()
+        shutil.rmtree(self._tmpdir, ignore_errors=True)
+        self.destroy()
 
     def _setup_ttk_styles(self):
         style = ttk.Style(self)
@@ -161,6 +222,17 @@ class Studio2026GUI(tk.Tk):
             pass
         style.configure("TScrollbar", background=self.c_card, troughcolor=self.c_panel,
                         bordercolor=self.c_panel, arrowcolor=self.c_muted)
+        # 2026-style overlay scrollbars: slim, arrowless, highlight on hover
+        try:
+            style.layout("Slim.Vertical.TScrollbar",
+                         [("Vertical.Scrollbar.trough", {"sticky": "ns", "children": [
+                             ("Vertical.Scrollbar.thumb", {"expand": "1", "sticky": "nswe"})]})])
+            style.configure("Slim.Vertical.TScrollbar", background=self.c_border, troughcolor=self.c_panel,
+                            bordercolor=self.c_panel, lightcolor=self.c_border, darkcolor=self.c_border,
+                            gripcount=0, arrowsize=6, width=7)
+            style.map("Slim.Vertical.TScrollbar", background=[("active", self.c_muted), ("pressed", self.c_accent)])
+        except tk.TclError:
+            pass
         style.configure("Horizontal.TProgressbar", background=self.c_accent,
                         troughcolor=self.c_card, bordercolor=self.c_card, thickness=4)
 
@@ -169,6 +241,9 @@ class Studio2026GUI(tk.Tk):
         self.bind("<Control-d>", lambda _e: self._start_generation(draft_mode=True))
         self.bind("<Control-r>", lambda _e: self._randomize_all())
         self.bind("<Control-s>", lambda _e: self._save_preset())
+        self.bind("<Control-e>", lambda _e: self._start_generation(draft_mode=True, variations=True))
+        self.bind("<Control-f>", lambda _e: self._focus_search())
+        self.bind("<Escape>", lambda _e: self._exit_variations())
 
     def _bind_inspector_wheel_once(self):
         def _is_descendant(widget, ancestor):
@@ -236,14 +311,15 @@ class Studio2026GUI(tk.Tk):
                 "show_clock": self.show_clock_var.get(),
                 "neon_glow": self.neon_glow_var.get(),
                 "film_grain": self.film_grain_var.get(),
-            "chromatic": self.chromatic_var.get(),
-            "scanlines": self.scanlines_var.get(),
-            "vignette": self.vignette_var.get(),
                 "chromatic": self.chromatic_var.get(),
                 "scanlines": self.scanlines_var.get(),
                 "vignette": self.vignette_var.get(),
                 "clean_no_hud": self.clean_no_hud_var.get(),
                 "keep_svg": self.keep_svg_var.get(),
+                "duotone": self.duotone_var.get(),
+                "paper": self.paper_var.get(),
+                "grade": {k: round(v.get(), 3) for k, v in self.grade_vars.items()},
+                "active_tab": self.active_tab,
             }
             with open(STATE_FILE, "w", encoding="utf-8") as fh:
                 json.dump(state, fh, indent=2)
@@ -287,6 +363,15 @@ class Studio2026GUI(tk.Tk):
             self.vignette_var.set(bool(st.get("vignette", False)))
             self.clean_no_hud_var.set(bool(st.get("clean_no_hud", False)))
             self.keep_svg_var.set(bool(st.get("keep_svg", True)))
+            self.duotone_var.set(bool(st.get("duotone", False)))
+            self.paper_var.set(bool(st.get("paper", False)))
+            for k, v in (st.get("grade") or {}).items():
+                if k in self.grade_vars:
+                    self.grade_vars[k].set(float(v))
+            for k in self.grade_vars:
+                self._on_grade_change(k)
+            if st.get("active_tab") in ("studio", "comp", "auto"):
+                self.active_tab = st["active_tab"]
             self._select_engine(st.get("engine", "map"))
             self._select_palette(st.get("palette", "sol"))
             self._apply_language()
@@ -389,6 +474,13 @@ class Studio2026GUI(tk.Tk):
             self.status_badge.configure(text=tr("status_preview", n=self.render_counter))
 
         self.hist_lbl.configure(text=tr("hist_label"))
+        self.btn_variations.set_text(tr("btn_variations"))
+        self.search_ph_lbl.configure(text="\U0001F50D  " + tr("search_ph"))
+        for g_key, (lbl, lbl_key) in self.grade_lbls.items():
+            lbl.configure(text=tr(lbl_key))
+        self.chk_duotone.configure(text=tr("opt_duotone"))
+        self.chk_paper.configure(text=tr("opt_paper"))
+        self.btn_grade_reset.configure(text=tr("btn_grade_reset"))
 
         for key, cat, title_field, _ in PALETTE_CATALOG:
             if key in self.palette_cards:
@@ -400,8 +492,9 @@ class Studio2026GUI(tk.Tk):
         if not self.current_preview_source:
             self._redraw_preview_canvas()
 
-    def _switch_tab(self, tab_key: str):
+    def _switch_tab(self, tab_key: str, animate: bool = True):
         self.active_tab = tab_key
+        self._move_tab_indicator(tab_key, animate)
         for k, frame in self.tab_frames.items():
             if k == tab_key:
                 frame.pack(fill="x", expand=True)
@@ -415,6 +508,37 @@ class Studio2026GUI(tk.Tk):
                 hover_color=("#F6C358" if is_act else self.c_card_hover),
             )
         self.insp_canvas.yview_moveto(0.0)
+
+    def _move_tab_indicator(self, tab_key, animate=True):
+        ind = getattr(self, "tab_ind_canvas", None)
+        if ind is None or tab_key not in self.tab_btns:
+            return
+        btn = self.tab_btns[tab_key][0]
+        try:
+            x1 = btn.winfo_x() + 12
+            x2 = x1 + btn.winfo_width()
+        except tk.TclError:
+            return
+        if x2 - x1 < 4:
+            self.after(80, lambda: self._move_tab_indicator(tab_key, False))
+            return
+        cur = ind.coords("bar") or [x1, 0, x2, 3]
+        sx1, sx2 = cur[0], cur[2]
+        if self._tab_indicator is not None:
+            self._tab_indicator.cancel()
+
+        def step(t):
+            ind.coords("bar", sx1 + (x1 - sx1) * t, 0, sx2 + (x2 - sx2) * t, 3)
+        if animate:
+            self._tab_indicator = Tween(self, 260, step)
+        else:
+            step(1.0)
+
+    def _focus_search(self):
+        if self.active_tab != "studio":
+            self._switch_tab("studio")
+        self.search_entry.focus_set()
+        self.search_entry.select_range(0, "end")
 
     def _build_layout(self):
         # Modern 2026 Floating Top Command Bar
@@ -525,6 +649,9 @@ class Studio2026GUI(tk.Tk):
                 command=lambda tk_k=t_key: self._switch_tab(tk_k))
             tb.pack(side="left", padx=(0, 6))
             self.tab_btns[t_key] = (tb, str_key)
+        self.tab_ind_canvas = tk.Canvas(inspector_wrap, height=3, bg=self.c_bg, highlightthickness=0, bd=0)
+        self.tab_ind_canvas.pack(fill="x", side="top")
+        self.tab_ind_canvas.create_rectangle(12, 0, 120, 3, fill=self.c_accent, width=0, tags="bar")
 
         # Sticky bottom action dock inside inspector
         action_dock = tk.Frame(inspector_wrap, bg=self.c_panel, padx=16, pady=12,
@@ -533,17 +660,26 @@ class Studio2026GUI(tk.Tk):
 
         dock_top = tk.Frame(action_dock, bg=self.c_panel)
         dock_top.pack(fill="x", pady=(0, 8))
+        dock_top.columnconfigure(0, weight=1, uniform="dock")
+        dock_top.columnconfigure(1, weight=1, uniform="dock")
         self.btn_draft = PillButton(
             dock_top, text=tr("btn_draft"), bg_color=self.c_card, fg_color=self.c_sci,
-            hover_color=self.c_card_hover, height=36, padx=14, font=("Sans", 9, "bold"),
+            hover_color=self.c_card_hover, height=34, padx=10, font=("Sans", 9, "bold"), flex=True,
             command=lambda: self._start_generation(draft_mode=True))
-        self.btn_draft.pack(side="left", fill="x", expand=True, padx=(0, 6))
+        self.btn_draft.grid(row=0, column=0, sticky="ew", padx=(0, 4), pady=(0, 6))
+
+        self.btn_variations = PillButton(
+            dock_top, text=tr("btn_variations"), bg_color=self.c_card, fg_color=self.c_3d,
+            hover_color=self.c_card_hover, height=34, padx=10, font=("Sans", 9, "bold"), flex=True,
+            command=lambda: self._start_generation(draft_mode=True, variations=True))
+        self.btn_variations.grid(row=0, column=1, sticky="ew", padx=(4, 0), pady=(0, 6))
+        HoverTooltip(self.btn_variations, lambda: tr("tip_variations"))
 
         self.btn_pack = PillButton(
             dock_top, text=tr("btn_pack"), bg_color=self.c_card, fg_color=self.c_art,
-            hover_color=self.c_card_hover, height=36, padx=14, font=("Sans", 9, "bold"),
+            hover_color=self.c_card_hover, height=34, padx=10, font=("Sans", 9, "bold"), flex=True,
             command=lambda: self._start_generation(draft_mode=False, mobile_pack=True))
-        self.btn_pack.pack(side="left", fill="x", expand=True)
+        self.btn_pack.grid(row=1, column=0, columnspan=2, sticky="ew")
 
         self.btn_render = PillButton(
             action_dock, text=tr("btn_generate"), bg_color=self.c_accent, fg_color=self.c_accent_fg,
@@ -554,7 +690,7 @@ class Studio2026GUI(tk.Tk):
 
         # Scrollable tab body
         self.insp_canvas = tk.Canvas(inspector_wrap, bg=self.c_panel, highlightthickness=0)
-        insp_scroll = ttk.Scrollbar(inspector_wrap, orient="vertical", command=self.insp_canvas.yview)
+        insp_scroll = ttk.Scrollbar(inspector_wrap, orient="vertical", style="Slim.Vertical.TScrollbar", command=self.insp_canvas.yview)
         self.insp_inner = tk.Frame(self.insp_canvas, bg=self.c_panel)
         self.insp_window = self.insp_canvas.create_window((0, 0), window=self.insp_inner, anchor="nw")
         self.insp_canvas.configure(yscrollcommand=insp_scroll.set)
@@ -609,6 +745,10 @@ class Studio2026GUI(tk.Tk):
         self.preview_canvas.bind("<Button-5>", self._on_preview_zoom)
         self.preview_canvas.bind("<ButtonPress-1>", self._on_pan_start)
         self.preview_canvas.bind("<B1-Motion>", self._on_pan_move)
+        self.preview_canvas.bind("<ButtonRelease-1>", self._on_pan_end)
+        self.preview_canvas.bind("<Motion>", self._on_preview_motion)
+        self.toasts = ToastStack(self.preview_canvas, bg=self.c_card, fg=self.c_fg,
+                                 border=self.c_border, accent=self.c_accent)
 
         hist_bar = tk.Frame(stage, bg=self.c_panel, height=78,
                             highlightbackground=self.c_border, highlightthickness=1)
@@ -624,7 +764,7 @@ class Studio2026GUI(tk.Tk):
         bottom_box = tk.Frame(stage, bg=self.c_panel,
                               highlightbackground=self.c_border, highlightthickness=1)
         bottom_box.pack(fill="x", pady=(10, 0))
-        self.progress = ttk.Progressbar(bottom_box, mode="indeterminate", style="Horizontal.TProgressbar")
+        self.progress = ShimmerBar(bottom_box, accent=self.c_accent, track=self.c_card, height=3)
         self.progress.pack(fill="x")
         self.log_box = tk.Text(bottom_box, height=3, bg=self.c_panel, fg=self.c_muted,
                                font=("Monospace", 9), relief="flat", padx=10, pady=5,
@@ -663,16 +803,24 @@ class Studio2026GUI(tk.Tk):
             rb.pack(side="left", padx=(0, 3))
             self.cat_rbs[cat_key] = rb
 
-        tk.Entry(f_studio, textvariable=self.search_var, bg=self.c_card, fg=self.c_fg,
-                 insertbackground=self.c_fg, relief="flat", font=("Sans", max(9, int(9.5 * self.ui_scale))),
-                 highlightbackground=self.c_border, highlightthickness=1,
-                 ).pack(fill="x", padx=16, pady=(0, 6), ipady=int(7 * self.ui_scale))
+        self.search_entry = tk.Entry(f_studio, textvariable=self.search_var, bg=self.c_card, fg=self.c_fg,
+                                     insertbackground=self.c_accent, relief="flat",
+                                     font=("Sans", max(9, int(9.5 * self.ui_scale))),
+                                     highlightbackground=self.c_border, highlightcolor=self.c_accent,
+                                     highlightthickness=1)
+        self.search_entry.pack(fill="x", padx=16, pady=(0, 6), ipady=int(7 * self.ui_scale))
+        self.search_ph_lbl = tk.Label(self.search_entry, text="\U0001F50D  " + tr("search_ph"), bg=self.c_card,
+                                      fg=self.c_muted, font=("Sans", max(9, int(9.5 * self.ui_scale))), cursor="xterm")
+        self.search_ph_lbl.bind("<Button-1>", lambda _e: self.search_entry.focus_set())
+        for ev in ("<FocusIn>", "<FocusOut>"):
+            self.search_entry.bind(ev, lambda _e: self._update_search_placeholder(), add="+")
+        self.after(50, self._update_search_placeholder)
 
         eng_frame = tk.Frame(f_studio, bg=self.c_bg,
                              highlightbackground=self.c_border, highlightthickness=1)
         eng_frame.pack(fill="x", padx=16, pady=(0, 6))
         self.eng_list_canvas = tk.Canvas(eng_frame, bg=self.c_bg, height=195, highlightthickness=0)
-        eng_sb = ttk.Scrollbar(eng_frame, orient="vertical", command=self.eng_list_canvas.yview)
+        eng_sb = ttk.Scrollbar(eng_frame, orient="vertical", style="Slim.Vertical.TScrollbar", command=self.eng_list_canvas.yview)
         self.eng_list_inner = tk.Frame(self.eng_list_canvas, bg=self.c_bg)
         self.eng_win = self.eng_list_canvas.create_window((0, 0), window=self.eng_list_inner, anchor="nw")
         self.eng_list_canvas.configure(yscrollcommand=eng_sb.set)
@@ -712,7 +860,7 @@ class Studio2026GUI(tk.Tk):
                              highlightbackground=self.c_border, highlightthickness=1)
         pal_frame.pack(fill="x", padx=16, pady=(0, 6))
         self.pal_list_canvas = tk.Canvas(pal_frame, bg=self.c_bg, height=175, highlightthickness=0)
-        pal_sb = ttk.Scrollbar(pal_frame, orient="vertical", command=self.pal_list_canvas.yview)
+        pal_sb = ttk.Scrollbar(pal_frame, orient="vertical", style="Slim.Vertical.TScrollbar", command=self.pal_list_canvas.yview)
         self.pal_list_inner = tk.Frame(self.pal_list_canvas, bg=self.c_bg)
         self.pal_win = self.pal_list_canvas.create_window((0, 0), window=self.pal_list_inner, anchor="nw")
         self.pal_list_canvas.configure(yscrollcommand=pal_sb.set)
@@ -860,7 +1008,9 @@ class Studio2026GUI(tk.Tk):
         for idx_m, (m_val, m_key) in enumerate((("neutral", "mood_neutral"), ("golden", "mood_golden"),
                                                 ("nocturne", "mood_nocturne"), ("aurora", "mood_aurora"),
                                                 ("blueprint", "mood_blueprint"), ("cyber-bloom", "mood_cyber"),
-                                                ("solar-flare", "mood_solar"), ("crt-amber", "mood_crt"))):
+                                                ("solar-flare", "mood_solar"), ("crt-amber", "mood_crt"),
+                                                ("teal-orange", "mood_teal"), ("rose-dusk", "mood_rose"),
+                                                ("deep-sea", "mood_sea"), ("ember", "mood_ember"))):
             rb = tk.Radiobutton(mood_row, text=tr(m_key), variable=self.mood_var, value=m_val,
                                 indicatoron=False, bg=self.c_panel, fg=self.c_fg,
                                 selectcolor=self.c_sci, relief="flat",
@@ -876,6 +1026,52 @@ class Studio2026GUI(tk.Tk):
                  insertbackground=self.c_fg, relief="flat", font=("Monospace", 9),
                  highlightbackground=self.c_border, highlightthickness=1,
                  ).pack(fill="x", ipady=4)
+
+        # Section 04b: colour grade & optics
+        self._section_header(f_comp, "\u2726", "sec_grade")
+        grade_card = tk.Frame(f_comp, bg=self.c_card, padx=12, pady=10,
+                              highlightbackground=self.c_border, highlightthickness=1)
+        grade_card.pack(fill="x", padx=16, pady=(0, 4))
+        self.grade_lbls = {}
+        self.grade_val_lbls = {}
+        for g_key, lbl_key, lo, hi, res, fmt in (
+                ("exposure", "grade_exposure", -1.0, 1.0, 0.05, "{:+.2f} EV"),
+                ("contrast", "grade_contrast", -0.6, 0.8, 0.05, "{:+.2f}"),
+                ("saturation", "grade_saturation", -1.0, 1.0, 0.05, "{:+.2f}"),
+                ("hue_shift", "grade_hue", -180.0, 180.0, 5.0, "{:+.0f}\u00b0"),
+                ("temperature", "grade_temp", -1.0, 1.0, 0.05, "{:+.2f}"),
+                ("bloom", "grade_bloom", 0.0, 1.5, 0.05, "{:.2f}")):
+            row = tk.Frame(grade_card, bg=self.c_card)
+            row.pack(fill="x", pady=1)
+            lbl = tk.Label(row, text=tr(lbl_key), bg=self.c_card, fg=self.c_fg, font=("Sans", 8, "bold"),
+                           width=16, anchor="w")
+            lbl.pack(side="left")
+            self.grade_lbls[g_key] = (lbl, lbl_key)
+            val = tk.Label(row, text=fmt.format(self.grade_vars[g_key].get()), bg=self.c_card,
+                           fg=self.c_accent, font=("Monospace", 8, "bold"), width=9, anchor="e")
+            val.pack(side="right")
+            self.grade_val_lbls[g_key] = (val, fmt)
+            sc_w = tk.Scale(row, from_=lo, to=hi, resolution=res, orient="horizontal",
+                            variable=self.grade_vars[g_key], showvalue=False, sliderlength=14, width=10,
+                            bg=self.c_card, fg=self.c_fg, troughcolor=self.c_bg, highlightthickness=0,
+                            activebackground=self.c_accent, bd=0, sliderrelief="flat",
+                            command=lambda v, k=g_key: self._on_grade_change(k))
+            sc_w.pack(side="left", fill="x", expand=True, padx=6)
+            sc_w.bind("<Double-Button-1>", lambda _e, k=g_key: (self.grade_vars[k].set(0.0), self._on_grade_change(k)))
+        g_btm = tk.Frame(grade_card, bg=self.c_card)
+        g_btm.pack(fill="x", pady=(6, 0))
+        self.chk_duotone = tk.Checkbutton(g_btm, text=tr("opt_duotone"), variable=self.duotone_var, bg=self.c_card,
+                                          fg=self.c_fg, selectcolor=self.c_bg, activebackground=self.c_card,
+                                          activeforeground=self.c_fg, font=("Sans", 8), cursor="hand2")
+        self.chk_duotone.pack(side="left")
+        self.chk_paper = tk.Checkbutton(g_btm, text=tr("opt_paper"), variable=self.paper_var, bg=self.c_card,
+                                        fg=self.c_fg, selectcolor=self.c_bg, activebackground=self.c_card,
+                                        activeforeground=self.c_fg, font=("Sans", 8), cursor="hand2")
+        self.chk_paper.pack(side="left", padx=(8, 0))
+        self.btn_grade_reset = tk.Button(g_btm, text=tr("btn_grade_reset"), bg=self.c_panel, fg=self.c_accent,
+                                         relief="flat", font=("Sans", 8, "bold"), padx=8, pady=2, cursor="hand2",
+                                         command=self._reset_grade)
+        self.btn_grade_reset.pack(side="right")
 
         # Section 05: HTML5 & Post-FX
         self._section_header(f_comp, "05", "sec_html_fx")
@@ -988,6 +1184,28 @@ class Studio2026GUI(tk.Tk):
                   font=("Sans", 9, "bold"), padx=10, pady=4, cursor="hand2",
                   command=self._browse_dir).pack(side="left", padx=(6, 0))
 
+    def _on_grade_change(self, key):
+        val, fmt = self.grade_val_lbls[key]
+        val.configure(text=fmt.format(self.grade_vars[key].get()))
+
+    def _reset_grade(self):
+        for k, var in self.grade_vars.items():
+            var.set(0.0)
+            self._on_grade_change(k)
+        self.duotone_var.set(False)
+        self.paper_var.set(False)
+
+    def _collect_fx(self):
+        fx = {
+            "film_grain": self.film_grain_var.get(), "neon_glow": self.neon_glow_var.get(),
+            "clean_no_hud": self.clean_no_hud_var.get(), "stroke_scale": self.stroke_scale_var.get(),
+            "symmetry": self.sym_var.get(), "mood": self.mood_var.get(),
+            "chromatic": self.chromatic_var.get(), "scanlines": self.scanlines_var.get(),
+            "vignette": self.vignette_var.get(), "duotone": self.duotone_var.get(), "paper": self.paper_var.get(),
+        }
+        fx.update({k: float(v.get()) for k, v in self.grade_vars.items()})
+        return fx
+
     def _apply_monitor_span(self, cols: int):
         try:
             h = max(360, int(self.height_var.get()))
@@ -1049,7 +1267,7 @@ class Studio2026GUI(tk.Tk):
         self._redraw_preview_canvas()
 
     def _on_preview_zoom(self, event):
-        if not self.current_preview_source or self.is_busy:
+        if not self.current_preview_source or self.is_busy or self.variations:
             return
         factor = 1.15 if (event.num == 4 or getattr(event, "delta", 0) > 0) else 0.87
         self.zoom_level = max(0.5, min(2.5, self.zoom_level * factor))
@@ -1062,13 +1280,29 @@ class Studio2026GUI(tk.Tk):
         self._zoom_job = self.after(180, self._redraw_preview_canvas)
 
     def _on_pan_start(self, event):
+        if self._var_rects:
+            for i, (x1, y1, x2, y2) in enumerate(self._var_rects):
+                if x1 <= event.x <= x2 and y1 <= event.y <= y2:
+                    self._pick_variation(i)
+                    return
+            return
         self._drag_start = (event.x, event.y)
 
+    def _on_pan_end(self, _event):
+        if self._drag_start is not None:
+            self._drag_start = None
+            if self.compare_ab_mode:
+                self._redraw_preview_canvas()
+
     def _on_pan_move(self, event):
-        if self._drag_start and self.current_preview_source:
-            self.pan_x += event.x - self._drag_start[0]
-            self.pan_y += event.y - self._drag_start[1]
+        if self._drag_start and self.current_preview_source and not self.variations:
+            dx, dy = event.x - self._drag_start[0], event.y - self._drag_start[1]
+            self.pan_x += dx
+            self.pan_y += dy
             self._drag_start = (event.x, event.y)
+            if not self.compare_ab_mode and self.preview_canvas.find_withtag("img"):
+                self.preview_canvas.move("img", dx, dy)   # instant, no re-render while dragging
+                return
             if self._zoom_job is not None:
                 try:
                     self.after_cancel(self._zoom_job)
@@ -1103,6 +1337,12 @@ class Studio2026GUI(tk.Tk):
             "neon_glow": self.neon_glow_var.get(),
             "film_grain": self.film_grain_var.get(),
             "clean_no_hud": self.clean_no_hud_var.get(),
+            "chromatic": self.chromatic_var.get(),
+            "scanlines": self.scanlines_var.get(),
+            "vignette": self.vignette_var.get(),
+            "duotone": self.duotone_var.get(),
+            "paper": self.paper_var.get(),
+            "grade": {k: round(v.get(), 3) for k, v in self.grade_vars.items()},
         }
         path = filedialog.asksaveasfilename(
             title=tr("dlg_save_preset"),
@@ -1113,6 +1353,7 @@ class Studio2026GUI(tk.Tk):
                 with open(path, "w", encoding="utf-8") as fh:
                     json.dump(data, fh, indent=2)
                 self._log(tr("preset_saved_log", path=path))
+                self.toasts.show(tr("toast_preset"), "ok")
             except OSError as exc:
                 messagebox.showerror(tr("err_preset_title"), tr("err_preset_msg", exc=exc))
 
@@ -1145,6 +1386,14 @@ class Studio2026GUI(tk.Tk):
             self.neon_glow_var.set(bool(data.get("neon_glow", False)))
             self.film_grain_var.set(bool(data.get("film_grain", False)))
             self.clean_no_hud_var.set(bool(data.get("clean_no_hud", False)))
+            self.chromatic_var.set(bool(data.get("chromatic", False)))
+            self.scanlines_var.set(bool(data.get("scanlines", False)))
+            self.vignette_var.set(bool(data.get("vignette", False)))
+            self.duotone_var.set(bool(data.get("duotone", False)))
+            self.paper_var.set(bool(data.get("paper", False)))
+            for k, var in self.grade_vars.items():
+                var.set(float((data.get("grade") or {}).get(k, 0.0)))
+                self._on_grade_change(k)
             self._select_engine(data.get("engine", "map"))
             self._select_palette(data.get("palette", "sol"))
             self._log(tr("preset_loaded_log", name=os.path.basename(path)))
@@ -1200,13 +1449,47 @@ class Studio2026GUI(tk.Tk):
         self._save_app_state()
         self._refresh_engine_list()
 
+    def _update_search_placeholder(self):
+        lbl = getattr(self, "search_ph_lbl", None)
+        if lbl is None:
+            return
+        if self.search_var.get() or self.focus_get() is self.search_entry:
+            lbl.place_forget()
+        else:
+            lbl.place(x=8, rely=0.5, anchor="w")
+
     def _on_search_change(self, *_):
+        self._update_search_placeholder()
         if self._search_job is not None:
             try:
                 self.after_cancel(self._search_job)
             except Exception:
                 pass
         self._search_job = self.after(150, self._refresh_engine_list)
+
+    def _restyle_engine_rows(self):
+        for key, (row, t_lbl) in self.engine_cards.items():
+            is_sel = key == self.selected_engine
+            bg_col = self.c_card_active if is_sel else self.c_panel
+            for w in (row, t_lbl, getattr(row, "_star", None)):
+                if w is not None:
+                    w.configure(bg=bg_col)
+            t_lbl.configure(font=("Sans", 9, "bold" if is_sel else "normal"))
+            row._base_bg = bg_col
+
+    def _row_hover(self, key, entering):
+        card = self.engine_cards.get(key)
+        if not card:
+            return
+        row, t_lbl = card
+        base = getattr(row, "_base_bg", self.c_panel)
+        col = self.c_card_hover if (entering and key != self.selected_engine) else base
+        for w in (row, t_lbl, getattr(row, "_star", None)):
+            if w is not None:
+                try:
+                    w.configure(bg=col)
+                except tk.TclError:
+                    pass
 
     def _refresh_engine_list(self):
         self._search_job = None
@@ -1223,7 +1506,7 @@ class Studio2026GUI(tk.Tk):
             desc_txt = loc(desc_field)
             if cat_filter == "FAV" and key not in self.favorites:
                 continue
-            if cat_filter not in ("ALL", "FAV") and cat != cat_filter:
+            if cat_filter not in ("ALL", "FAV") and cat.strip() != cat_filter.strip():
                 continue
             if query and query not in key.lower() and query not in title_txt.lower() and query not in desc_txt.lower():
                 continue
@@ -1249,8 +1532,14 @@ class Studio2026GUI(tk.Tk):
                              font=("Sans", 9, "bold" if is_sel else "normal"), anchor="w")
             t_lbl.pack(side="left", fill="x", expand=True)
 
+            row._star = star_lbl
+            row._base_bg = bg_col
             for widget in (row, b_lbl, t_lbl):
                 widget.bind("<Button-1>", lambda _e, k=key: self._select_engine(k))
+            row.bind("<Enter>", lambda _e, k=key: self._row_hover(k, True))
+            row.bind("<Leave>", lambda _e, k=key: self._row_hover(k, False))
+            row.bind("<Double-Button-1>", lambda _e: self._start_generation(draft_mode=True))
+            t_lbl.bind("<Double-Button-1>", lambda _e: self._start_generation(draft_mode=True))
             self.engine_cards[key] = (row, t_lbl)
 
     def _select_engine(self, key):
@@ -1261,7 +1550,10 @@ class Studio2026GUI(tk.Tk):
                 self.eng_detail_title.configure(text=f"[{cat.strip()}] {key.upper()} \u2014 {loc(title_field)}")
                 self.eng_detail_desc.configure(text=loc(desc_field))
                 break
-        self._refresh_engine_list()
+        if key in self.engine_cards:
+            self._restyle_engine_rows()
+        else:
+            self._refresh_engine_list()
         self._update_summary()
 
     def _build_palette_list(self):
@@ -1385,6 +1677,7 @@ class Studio2026GUI(tk.Tk):
         try:
             copy_png_to_clipboard(self.last_final_png)
             self._log(tr("clip_copied_log"))
+            self.toasts.show(tr("toast_copied"), "ok")
         except Exception as exc:
             self._log(tr("clip_err_log", exc=exc))
 
@@ -1394,6 +1687,7 @@ class Studio2026GUI(tk.Tk):
         try:
             set_linux_wallpaper(self.last_final_png)
             self._log(tr("log_set_wall", path=self.last_final_png))
+            self.toasts.show(tr("toast_wall"), "ok")
         except Exception as exc:
             self._log(tr("log_set_wall_err", exc=exc))
 
@@ -1406,48 +1700,41 @@ class Studio2026GUI(tk.Tk):
         except Exception:
             pass
 
-    def _push_history(self, engine, palette, seed, preview_svg):
-        idx = len(self.history_items)
-        thumb_path = f"/tmp/ultimatum_thumb_{idx}_{seed}.png"
-
-        def worker():
-            try:
-                subprocess.run(
-                    ["rsvg-convert", "--unlimited", "-w", "108", "-h", "60",
-                     preview_svg, "-o", thumb_path],
-                    check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=10)
-                self.after(0, self._on_thumb_ready, engine, palette, seed, preview_svg, thumb_path)
-            except Exception:
-                pass
-
-        threading.Thread(target=worker, daemon=True).start()
-
-    def _on_thumb_ready(self, engine, palette, seed, preview_svg, thumb_path):
+    # ------------------------------------------------------------------ session history
+    def _add_history_thumb(self, engine, palette, seed, source, thumb_img):
+        """Main thread: add a filmstrip thumbnail (thumb_img is a PIL image or None)."""
         try:
-            img = tk.PhotoImage(file=thumb_path)
+            if thumb_img is not None and HAS_PIL:
+                img = ImageTk.PhotoImage(thumb_img)
+            else:
+                return
             self.history_thumbs.append(img)
-            item = {"engine": engine, "palette": palette, "seed": seed, "svg": preview_svg, "img": img}
+            item = {"engine": engine, "palette": palette, "seed": seed, "svg": source, "img": img}
             self.history_items.append(item)
-            btn = tk.Button(self.hist_strip, image=img, bg=self.c_card,
-                            activebackground=self.c_accent, relief="flat", bd=1, cursor="hand2",
-                            command=lambda it=item: self._restore_history_item(it))
+            btn = tk.Button(self.hist_strip, image=img, bg=self.c_card, activebackground=self.c_accent,
+                            relief="flat", bd=0, highlightthickness=2, highlightbackground=self.c_border,
+                            cursor="hand2", command=lambda it=item: self._restore_history_item(it))
+            btn.bind("<Enter>", lambda _e, b=btn: b.configure(highlightbackground=self.c_accent))
+            btn.bind("<Leave>", lambda _e, b=btn: b.configure(highlightbackground=self.c_border))
+            HoverTooltip(btn, lambda it=item: f"{it['engine'].upper()} · {it['palette'].upper()} · #{it['seed']}")
             btn.pack(side="left", padx=3)
-            if len(self.hist_strip.winfo_children()) > 10:
-                self.hist_strip.winfo_children()[0].destroy()
+            kids = self.hist_strip.winfo_children()
+            if len(kids) > 12:
+                kids[0].destroy()
+                self.history_thumbs = self.history_thumbs[-12:]
         except Exception:
             pass
 
     def _restore_history_item(self, item):
+        self._exit_variations(redraw=False)
         self.seed_var.set(str(item["seed"]))
         self._select_engine(item["engine"])
         self._select_palette(item["palette"])
         if os.path.exists(item["svg"]):
-            self.previous_preview_source = self.current_preview_source
-            self.current_preview_source = item["svg"]
-            self._preview_cache.clear()
-            self._set_zoom(1.0)
+            self._load_preview_async(item["svg"])
 
-    def _start_generation(self, draft_mode, mobile_pack=False):
+    # ------------------------------------------------------------------ generation
+    def _start_generation(self, draft_mode, mobile_pack=False, variations=False):
         if self.is_busy:
             return
         try:
@@ -1461,67 +1748,24 @@ class Studio2026GUI(tk.Tk):
             return
 
         self._save_app_state()
-
+        if variations and not HAS_PIL:
+            self._log("[INFO] Variations need Pillow (python3-pil.imagetk); rendering a single preview.")
+            variations = False
+        self._exit_variations(redraw=False)
         if draft_mode:
             aspect = width / max(1, height)
-            render_w = 1280
-            render_h = max(360, int(round(render_w / aspect)))
+            render_w = 1280 if not variations else 960
+            render_h = max(240, int(round(render_w / aspect)))
         else:
             render_w, render_h = width, height
 
-        self.is_busy = True
-        for b in (self.btn_draft, self.btn_pack, self.btn_render):
-            b.set_state("disabled")
-        self.status_badge.configure(text=tr("status_rendering"), fg=self.c_accent)
-        self.progress.start(10)
-
+        mode_type = self.selected_engine
+        color_mode = self.selected_palette
         custom_pal = build_custom_palette(
             self.custom_colors["bg"], self.custom_colors["accent"],
             self.custom_colors["secondary"], self.custom_colors["ink"], "USER-CUSTOM")
-
-        opts = {
-            "mode_type": self.selected_engine,
-            "color_mode": self.selected_palette,
-            "custom_palette": custom_pal,
-            "width": render_w, "height": render_h, "seed": seed,
-            "split_cols": self.split_var.get(),
-            "signature": self.sig_var.get().strip(),
-            "out_dir": os.path.expanduser(self.out_var.get().strip()),
-            "keep_svg": self.keep_svg_var.get(),
-            "export_html": self.export_html_var.get(),
-            "solar_cycle": self.solar_cycle_var.get(),
-            "show_clock": self.show_clock_var.get(),
-            "html_speed": self.html_speed_var.get(),
-            "stroke_scale": self.stroke_scale_var.get(),
-            "symmetry": self.sym_var.get(),
-            "mood": self.mood_var.get(),
-            "film_grain": self.film_grain_var.get(),
-            "neon_glow": self.neon_glow_var.get(),
-            "clean_no_hud": self.clean_no_hud_var.get(),
-            "draft_mode": draft_mode,
-            "mobile_pack": mobile_pack,
-        }
-        tag = tr("tag_draft") if draft_mode else (tr("tag_pack") if mobile_pack else tr("tag_final"))
-        self._log(tr("log_start",
-                     tag=tag, engine=opts["mode_type"].upper(), palette=opts["color_mode"].upper(),
-                     w=render_w, h=render_h, seed=seed))
-
-        threading.Thread(target=self._worker_render, args=(opts,), daemon=True).start()
-
-    def _worker_render(self, opts):
-        mode_type = opts["mode_type"]
-        color_mode = opts["color_mode"]
-        width, height, seed = opts["width"], opts["height"], opts["seed"]
-        draft_mode = opts["draft_mode"]
-        renderers = get_all_renderers(gpx_path=self.gpx_file_path)
-
-        if mode_type not in renderers:
-            self.after(0, self._log, f"[ERR] Unknown engine: {mode_type}")
-            self.after(0, self._on_render_done, None, None, None, draft_mode, mode_type, color_mode, seed)
-            return
-
         if color_mode == "custom":
-            selected = {"custom": opts["custom_palette"]}
+            selected = {"custom": custom_pal}
         elif color_mode == "all":
             selected = {k: self.all_themes[k] for k in ("sol", "midsol", "midluna", "luna")}
         elif color_mode == "curated":
@@ -1530,188 +1774,342 @@ class Studio2026GUI(tk.Tk):
             selected = dict(self.all_themes)
         else:
             selected = {color_mode: self.all_themes.get(color_mode, self.all_themes["sol"])}
+        if draft_mode:
+            first = next(iter(selected))
+            selected = {first: selected[first]}
+
+        signature = self.sig_var.get().strip()
+        fx = self._collect_fx()
+        lang = i18n.get_lang()
+        self.render_counter += 1
+        jobs = []
+
+        def make_job(name, palette, tw, th, job_seed, base_name, dirs, tag=""):
+            pal_copy = dict(palette)
+            if signature:
+                pal_copy["label"] = f"{xml_text(signature)} // {pal_copy['name']}"
+            job = {
+                "mode_type": mode_type, "gpx": self.gpx_file_path, "seed": job_seed,
+                "width": tw, "height": th, "palette": pal_copy, "fx": fx, "lang": lang,
+                "svg_path": os.path.join(dirs["svg"], f"{base_name}.svg"),
+                "png_path": os.path.join(dirs["png"], f"{base_name}.png"),
+                "html_path": os.path.join(dirs["html"], f"{base_name}.html"),
+                "export_html": self.export_html_var.get() and not variations,
+                "html": {"title": f"{mode_type.upper()} // {name.upper()}", "speed": self.html_speed_var.get(),
+                         "solar": self.solar_cycle_var.get(), "clock": self.show_clock_var.get(),
+                         "subtitle": f"seed {job_seed} // {tw}x{th}"},
+                "draft": draft_mode, "keep_svg": self.keep_svg_var.get(),
+                "split_cols": self.split_var.get() if not tag else 1, "tag": tag,
+                "name": name,
+            }
+            if draft_mode and not variations:
+                job["raster_w"], job["raster_h"] = tw * 2, th * 2   # crisp when zooming the preview
+            return job
 
         if draft_mode:
-            first_key = next(iter(selected))
-            selected = {first_key: selected[first_key]}
-            dirs = {"base": "/tmp", "html": "/tmp", "png": "/tmp", "svg": "/tmp"}
-            prefix = f"ultimatum-draft-{self.render_counter}"
-            suffix = ""
-        else:
-            dirs = ensure_output_subdirs(opts["out_dir"])
-            sci_modes = ("map", "city", "world", "astro", "circuit", "abyss", "orbital",
-                         "quantum", "mycelium", "gravity", "chrono", "seismo", "cybernet", "biolume", "cymatics", "topo_classic")
-            if mode_type in sci_modes:
-                series_prefix = "carto"
-            elif mode_type in ("lorenz3d", "klein3d", "iso3d", "dla", "lenia"):
-                series_prefix = "dim3d"
+            dirs = {k: self._tmpdir for k in ("base", "html", "png", "svg")}
+            name, palette = next(iter(selected.items()))
+            if variations:
+                seeds = [seed] + [random.randint(100000, 999999) for _ in range(3)]
+                for i, s_ in enumerate(seeds):
+                    jobs.append(make_job(name, palette, render_w, render_h, s_,
+                                         f"draft-{self.render_counter}-v{i}", dirs, tag=f"var{i}"))
             else:
-                series_prefix = "aetheria"
-            prefix = f"{series_prefix}-{mode_type}"
+                jobs.append(make_job(name, palette, render_w, render_h, seed,
+                                     f"draft-{self.render_counter}", dirs))
+        else:
+            dirs = ensure_output_subdirs(os.path.expanduser(self.out_var.get().strip()))
+            prefix = f"{series_prefix(mode_type)}-{mode_type}"
             suffix = resolve_output_suffix(dirs, prefix, list(selected.keys()))
+            for name, palette in selected.items():
+                jobs.append(make_job(name, palette, render_w, render_h, seed, f"{prefix}-{name}{suffix}", dirs))
+                if mobile_pack:
+                    jobs.append(make_job(name, palette, 1440, 3200, seed, f"{prefix}-{name}-mobile{suffix}",
+                                         dirs, tag="mobile"))
 
-        tasks = []
-        for name, palette in selected.items():
-            pal_copy = dict(palette)
-            if opts.get("signature"):
-                pal_copy["label"] = f"{opts['signature']} // {pal_copy['name']}"
-            tasks.append((name, pal_copy, width, height, ""))
-            if opts.get("mobile_pack") and not draft_mode:
-                tasks.append((name, pal_copy, 1440, 3200, "-mobile"))
+        self.is_busy = True
+        self._busy_t0 = time.perf_counter()
+        for b in (self.btn_draft, self.btn_pack, self.btn_render, self.btn_variations):
+            b.set_state("disabled")
+        self.status_badge.configure(text=tr("status_rendering"), fg=self.c_accent)
+        self.progress.start()
+        self._start_busy_overlay()
+        tag = tr("tag_draft") if draft_mode else (tr("tag_pack") if mobile_pack else tr("tag_final"))
+        self._log(tr("log_start", tag=tag, engine=mode_type.upper(), palette=color_mode.upper(),
+                     w=render_w, h=render_h, seed=seed))
+        ctx = {"draft": draft_mode, "variations": variations, "mode_type": mode_type,
+               "color_mode": color_mode, "seed": seed, "n": len(jobs)}
+        threading.Thread(target=self._run_jobs, args=(jobs, ctx), daemon=True).start()
 
-        def render_one(task):
-            name, palette, tw, th, tag_ext = task
-            base_name = f"{prefix}-{name}{tag_ext}{suffix}"
-            svg_path = os.path.join(dirs["svg"], f"{base_name}.svg")
-            png_path = os.path.join(dirs["png"], f"{base_name}.png")
-            html_path = os.path.join(dirs["html"], f"{base_name}.html")
-
-            try:
-                renderers[mode_type](tw, th, seed, palette, svg_path)
-                postprocess_svg_file(
-                    svg_path,
-                    film_grain=opts["film_grain"], neon_glow=opts["neon_glow"],
-                    clean_no_hud=opts["clean_no_hud"], stroke_scale=opts["stroke_scale"],
-                    symmetry=opts["symmetry"], mood=opts["mood"],
-                    chromatic=self.chromatic_var.get(),
-                    scanlines=self.scanlines_var.get(),
-                    vignette=self.vignette_var.get(),
-                )
-            except Exception as exc:
-                self.after(0, self._log, f"[ERR] Render {base_name}: {exc}")
-                return (None, None, None)
-
-            out_html = None
-            if opts["export_html"]:
-                try:
-                    export_animated_html(svg_path, html_path,
-                                         f"{mode_type.upper()} // {name.upper()}",
-                                         palette, speed_mult=opts["html_speed"],
-                                         solar_cycle=opts["solar_cycle"], show_clock=opts["show_clock"],
-                                         subtitle=f"seed {seed} // {tw}x{th}")
-                    out_html = html_path
-                    if not draft_mode:
-                        self.after(0, self._log, tr("log_html", name=base_name))
-                except Exception as exc:
-                    self.after(0, self._log, f"[ERR] HTML {base_name}: {type(exc).__name__}: {exc}")
-
-            out_png = None
-            prev = svg_path
-            try:
-                subprocess.run(
-                    ["rsvg-convert", "--unlimited", "-w", str(tw), "-h", str(th),
-                     svg_path, "-o", png_path],
-                    check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                    text=True, timeout=120)
-                if not draft_mode:
-                    out_png = png_path
-                    self.after(0, self._log, tr("log_png", name=base_name))
-                    if opts.get("split_cols", 1) > 1 and not tag_ext:
-                        parts_created = split_panorama_png(png_path, opts["split_cols"])
-                        for pp in parts_created:
-                            self.after(0, self._log, f"[SPAN] -> {os.path.basename(pp)}")
-                else:
-                    self.after(0, self._log, tr("log_draft_ok", w=tw, h=th))
-
-                if not draft_mode and not opts["keep_svg"] and os.path.exists(svg_path):
-                    os.remove(svg_path)
-                    prev = png_path
-                elif not draft_mode and opts["keep_svg"]:
-                    self.after(0, self._log, tr("log_svg", name=base_name))
-            except FileNotFoundError:
-                self.after(0, self._log, tr("log_no_rsvg", path=svg_path))
-            except subprocess.CalledProcessError as err:
-                self.after(0, self._log, tr("log_rsvg_err", err=(err.stderr or "").strip()))
-            except subprocess.TimeoutExpired:
-                self.after(0, self._log, f"[ERR] rsvg-convert timeout: {base_name}")
-            return (prev, out_png, out_html)
-
-        workers = max(1, min(4, len(tasks), os.cpu_count() or 2))
-        last_preview = last_png = last_html = None
+    def _run_jobs(self, jobs, ctx):
+        """Background thread: fan jobs out to worker processes, stream logs/progress back to the UI."""
+        results = []
         try:
-            with ThreadPoolExecutor(max_workers=workers) as pool:
-                results = list(pool.map(render_one, tasks))
-            if results:
-                last_preview, last_png, last_html = results[-1]
+            pool = get_pool()
+            futs = {pool.submit(render_job, j): j for j in jobs}
+            done = 0
+            for fut in as_completed(futs):
+                try:
+                    res = fut.result()
+                except Exception as exc:  # broken pool (e.g. worker killed): reset and render inline
+                    shutdown_pool()
+                    self._post(self._log, f"[WARN] worker pool restarted: {type(exc).__name__}")
+                    res = render_job(futs[fut])
+                results.append(res)
+                done += 1
+                for line in res["logs"]:
+                    self._post(self._log, line)
+                self._post(self.progress.set_progress, done / max(1, ctx["n"]))
         except Exception as exc:
-            self.after(0, self._log, f"[ERR] Render pool: {exc}")
+            self._post(self._log, f"[ERR] Render pool: {type(exc).__name__}: {exc}")
 
-        self.after(0, self._on_render_done,
-                   last_preview, last_png, last_html, draft_mode, mode_type, color_mode, seed)
+        # Decode previews here (off the UI thread): this is what used to freeze the window.
+        order = {j["tag"]: i for i, j in enumerate(jobs)}
+        results.sort(key=lambda r: order.get(r.get("tag", ""), 0))
+        payload = {"results": results, "pil": None, "thumb": None, "variations": []}
+        if HAS_PIL:
+            try:
+                if ctx["variations"]:
+                    for r in results:
+                        if r.get("preview") and r["preview"].endswith(".png") and os.path.exists(r["preview"]):
+                            payload["variations"].append((r["seed"], self._decode_preview(r["preview"]), r["preview"]))
+                else:
+                    main = next((r for r in reversed(results) if r.get("preview") and r.get("tag") != "mobile"), None)
+                    if main and main["preview"].endswith(".png"):
+                        payload["pil"] = self._decode_preview(main["preview"])
+                        thumb = payload["pil"].copy()
+                        thumb.thumbnail((112, 63), _LANCZOS)
+                        payload["thumb"] = thumb
+            except Exception as exc:
+                self._post(self._log, f"[WARN] preview decode: {exc}")
+        self._post(self._on_render_done, ctx, payload)
 
-    def _on_render_done(self, preview_path, final_png, final_html,
-                        draft_mode, mode_type, color_mode, seed):
+    @staticmethod
+    def _decode_preview(path, max_w=2560):
+        img = Image.open(path)
+        img.draft("RGB", (max_w, max_w))
+        img = img.convert("RGB")
+        if img.width > max_w:
+            img.thumbnail((max_w, max_w), _LANCZOS)
+        return img
+
+    def _on_render_done(self, ctx, payload):
         self.is_busy = False
         self.progress.stop()
-        for b in (self.btn_draft, self.btn_pack, self.btn_render):
+        self._stop_busy_overlay()
+        for b in (self.btn_draft, self.btn_pack, self.btn_render, self.btn_variations):
             b.set_state("normal")
-        self.render_counter += 1
+        results = payload["results"]
+        secs = time.perf_counter() - self._busy_t0
+        ok = [r for r in results if r.get("ok")]
+        draft_mode = ctx["draft"]
         badge = tr("status_preview", n=self.render_counter) if draft_mode else tr("status_saved", n=self.render_counter)
         self.status_badge.configure(text=badge, fg=self.c_ok if not draft_mode else self.c_sci)
+        if not ok:
+            self.toasts.show(tr("toast_err"), "err")
+            self._redraw_preview_canvas()
+            return
 
-        if preview_path and os.path.exists(preview_path):
-            if self.current_preview_source and self.current_preview_source != preview_path:
-                self.previous_preview_source = self.current_preview_source
-            self.current_preview_source = preview_path
-            self._preview_cache.clear()
-            self._set_zoom(1.0)
-            if preview_path.endswith(".svg"):
-                self._push_history(mode_type, color_mode, seed, preview_path)
+        if ctx["variations"] and payload["variations"]:
+            self.variations = payload["variations"]
+            self._redraw_preview_canvas()
+            self.toasts.show(tr("var_pick"), "info", ms=3200)
+            return
 
-        if final_png and os.path.exists(final_png):
-            self.last_final_png = final_png
-            self.btn_open_file.set_state("normal")
-            self.btn_copy_clip.set_state("normal")
-            self.btn_set_wall.set_state("normal")
+        main = next((r for r in reversed(results) if r.get("preview") and r.get("tag") != "mobile"), ok[-1])
+        self.variations = []
+        self._set_preview(main["preview"], payload.get("pil"))
+        if payload.get("thumb") is not None:
+            self._add_history_thumb(ctx["mode_type"], ctx["color_mode"], ctx["seed"], main["preview"], payload["thumb"])
 
-        if final_html and os.path.exists(final_html):
-            self.last_html_path = final_html
+        finals = [r for r in ok if r.get("png")]
+        if finals:
+            self.last_final_png = finals[-1]["png"]
+            for b in (self.btn_open_file, self.btn_copy_clip, self.btn_set_wall):
+                b.set_state("normal")
+                b.flash()
+            self.toasts.show(tr("toast_saved", name=os.path.basename(self.last_final_png)), "ok")
+        else:
+            self.toasts.show(tr("toast_preview", secs=secs), "info", ms=1800)
+        htmls = [r for r in ok if r.get("html")]
+        if htmls:
+            self.last_html_path = htmls[-1]["html"]
             self.btn_open_html.set_state("normal")
 
-    def _get_preview_image(self, source, target_w, target_h, suffix="cur"):
+    # ------------------------------------------------------------------ preview pipeline
+    def _set_preview(self, source, pil_img=None):
+        if self.current_preview_source and self.current_preview_source != source:
+            self.previous_preview_source = self.current_preview_source
+            self._prev_preview_pil = self._preview_pil
+        self.current_preview_source = source
+        self._preview_pil = pil_img
+        self._preview_cache.clear()
+        self.zoom_level, self.pan_x, self.pan_y = 1.0, 0.0, 0.0
+        self._redraw_preview_canvas(fade=True)
+
+    def _load_preview_async(self, source):
+        if not HAS_PIL or not source.endswith(".png"):
+            self._set_preview(source, None)
+            return
+
+        def work():
+            try:
+                img = self._decode_preview(source)
+            except Exception:
+                img = None
+            self._post(self._set_preview, source, img)
+        threading.Thread(target=work, daemon=True).start()
+
+    def _exit_variations(self, redraw=True):
+        if self.variations:
+            self.variations = []
+            self._var_rects = []
+            if redraw:
+                self._redraw_preview_canvas()
+
+    def _pick_variation(self, idx):
+        seed, img, path = self.variations[idx]
+        self.seed_var.set(str(seed))
+        self.variations = []
+        self._var_rects = []
+        self._log(f"[VAR] seed #{seed}")
+        self._set_preview(path, img)
+        thumb = img.copy()
+        thumb.thumbnail((112, 63), _LANCZOS)
+        self._add_history_thumb(self.selected_engine, self.selected_palette, seed, path, thumb)
+
+    def _on_preview_motion(self, event):
+        if not self._var_rects:
+            return
+        hit = None
+        for i, (x1, y1, x2, y2) in enumerate(self._var_rects):
+            if x1 <= event.x <= x2 and y1 <= event.y <= y2:
+                hit = i
+        self.preview_canvas.delete("varhover")
+        if hit is not None:
+            x1, y1, x2, y2 = self._var_rects[hit]
+            self.preview_canvas.create_rectangle(x1 - 3, y1 - 3, x2 + 3, y2 + 3, outline=self.c_accent, width=3,
+                                                 tags="varhover")
+
+    def _start_busy_overlay(self):
+        self._dim_tk = None
+        if HAS_PIL and self._shown_pil is not None:
+            try:
+                dim = ImageEnhance.Brightness(self._shown_pil).enhance(0.38)
+                self._dim_tk = ImageTk.PhotoImage(dim)
+            except Exception:
+                self._dim_tk = None
+        self._overlay_phase = 0.0
+        if self._overlay_job is None:
+            self._overlay_tick()
+
+    def _stop_busy_overlay(self):
+        if self._overlay_job is not None:
+            try:
+                self.after_cancel(self._overlay_job)
+            except Exception:
+                pass
+            self._overlay_job = None
+        self.preview_canvas.delete("busy")
+
+    def _overlay_tick(self):
+        cv = self.preview_canvas
+        cw, ch = cv.winfo_width(), cv.winfo_height()
+        cv.delete("busy")
+        self._overlay_phase = (self._overlay_phase + 0.012) % 1.0
+        if self._dim_tk is not None:
+            cv.create_image(cw * 0.5 + self.pan_x, ch * 0.5 + self.pan_y, image=self._dim_tk, tags="busy")
+        # sweeping scan line with a soft trail
+        y = ch * ease_in_out(self._overlay_phase if self._overlay_phase < 0.5 else 1 - self._overlay_phase) * 2 % ch
+        for i in range(14):
+            col = lerp_hex("#06080D", self.c_accent, (1 - i / 14) ** 2 * 0.9)
+            cv.create_line(0, y - i * 3, cw, y - i * 3, fill=col, width=2, tags="busy")
+        elapsed = time.perf_counter() - self._busy_t0
+        dots = "·" * (1 + int(elapsed * 3) % 3)
+        cv.create_text(cw * 0.5, ch * 0.5 - 10, text=f"{tr('status_rendering_dots')} {dots}", fill=self.c_fg,
+                       font=("Sans", 15, "bold"), tags="busy")
+        cv.create_text(cw * 0.5, ch * 0.5 + 18, text=f"{self.selected_engine.upper()}  ·  {elapsed:4.1f} s",
+                       fill=self.c_muted, font=("Monospace", 10), tags="busy")
+        self.status_badge.configure(fg=lerp_hex(self.c_accent, self.c_fg, 0.5 + 0.5 * math_sin(elapsed * 4)))
+        self._overlay_job = self.after(33, self._overlay_tick)
+
+    def _get_preview_image(self, source, target_w, target_h, suffix="cur", pil=None):
+        """Return a Tk image for source at target size. Uses the decoded PIL copy when present
+        (fast resize, no subprocess); falls back to rsvg-convert for SVG sources."""
         key = (source, target_w, target_h, suffix)
         cached = self._preview_cache.get(key)
         if cached is not None:
             return cached
-        tmp = f"/tmp/ultimatum_canvas_fit_{suffix}.png"
-        if source.endswith(".svg"):
-            subprocess.run(
-                ["rsvg-convert", "--unlimited", "-w", str(target_w), "-h", str(target_h),
-                 source, "-o", tmp],
-                check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=30)
-            img = tk.PhotoImage(file=tmp)
-        else:
+        if HAS_PIL and pil is not None:
+            resample = _BILINEAR if self._drag_start else _LANCZOS
+            im = pil.resize((target_w, target_h), resample)
+            img = ImageTk.PhotoImage(im)
+            img._pil = im
+        elif source.endswith(".svg"):
+            tmp = os.path.join(self._tmpdir, f"canvas_fit_{suffix}.png")
+            subprocess.run(["rsvg-convert", "--unlimited", "-w", str(target_w), "-h", str(target_h), source, "-o", tmp],
+                           check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=30)
             if HAS_PIL:
-                resample = getattr(getattr(Image, "Resampling", Image), "LANCZOS", None)
-                pil_img = Image.open(source)
-                if resample is not None:
-                    pil_img = pil_img.resize((target_w, target_h), resample)
-                else:
-                    pil_img = pil_img.resize((target_w, target_h), Image.LANCZOS)
-                img = ImageTk.PhotoImage(pil_img)
+                im = Image.open(tmp).convert("RGB")
+                img = ImageTk.PhotoImage(im)
+                img._pil = im
             else:
-                raw = tk.PhotoImage(file=source)
-                sub = max(1, raw.width() // target_w)
-                img = raw.subsample(sub, sub)
+                img = tk.PhotoImage(file=tmp)
+        elif HAS_PIL:
+            im = self._decode_preview(source).resize((target_w, target_h), _LANCZOS)
+            img = ImageTk.PhotoImage(im)
+            img._pil = im
+        else:
+            raw = tk.PhotoImage(file=source)
+            sub = max(1, raw.width() // max(1, target_w))
+            img = raw.subsample(sub, sub)
         if len(self._preview_cache) >= 8:
             self._preview_cache.pop(next(iter(self._preview_cache)))
         self._preview_cache[key] = img
         return img
 
-    def _redraw_preview_canvas(self):
+    def _draw_variations(self, cw, ch):
+        cv = self.preview_canvas
+        n = len(self.variations)
+        cols = 2 if n > 1 else 1
+        rows = (n + cols - 1) // cols
+        gap = 14
+        cell_w = (cw - gap * (cols + 1)) / cols
+        cell_h = (ch - gap * (rows + 1) - 18) / rows
+        aspect = self.variations[0][1].width / max(1, self.variations[0][1].height)
+        tw = int(min(cell_w, cell_h * aspect))
+        th = int(tw / aspect)
+        self._var_rects = []
+        self._var_imgs = []
+        for i, (seed, img, path) in enumerate(self.variations):
+            r, c = divmod(i, cols)
+            x = gap + c * (cell_w + gap) + (cell_w - tw) / 2
+            y = 18 + gap + r * (cell_h + gap) + (cell_h - th) / 2
+            tkimg = ImageTk.PhotoImage(img.resize((max(8, tw), max(8, th)), _LANCZOS))
+            self._var_imgs.append(tkimg)
+            cv.create_image(x, y, image=tkimg, anchor="nw")
+            cv.create_rectangle(x + 8, y + 8, x + 96, y + 28, fill=self.c_bg, outline="")
+            cv.create_text(x + 52, y + 18, text=f"#{seed}", fill=self.c_accent, font=("Monospace", 9, "bold"))
+            self._var_rects.append((x, y, x + tw, y + th))
+        cv.create_text(cw * 0.5, 14, text=tr("var_pick"), fill=self.c_muted, font=("Sans", 9, "bold"))
+
+    def _redraw_preview_canvas(self, fade=False):
         self._zoom_job = None
-        self.preview_canvas.delete("all")
-        cw = self.preview_canvas.winfo_width()
-        ch = self.preview_canvas.winfo_height()
+        cv = self.preview_canvas
+        cw = cv.winfo_width()
+        ch = cv.winfo_height()
         if cw < 40 or ch < 40:
             return
         self._update_summary()
+        cv.delete("all")
+
+        if self.variations and HAS_PIL:
+            self._draw_variations(cw, ch)
+            return
+        self._var_rects = []
 
         if not self.current_preview_source or not os.path.exists(self.current_preview_source):
-            self.preview_canvas.create_text(cw * 0.5, ch * 0.5 - 14, text=tr("canvas_ph_1"),
-                                            fill="#4E5D78", font=("Sans", 15, "bold"))
-            self.preview_canvas.create_text(cw * 0.5, ch * 0.5 + 16, text=tr("canvas_ph_2"),
-                                            fill="#6E809E", font=("Sans", max(10, int(10.5 * self.ui_scale))))
+            self._draw_empty_state(cw, ch)
             return
 
         try:
@@ -1719,34 +2117,73 @@ class Studio2026GUI(tk.Tk):
             orig_h = max(1, int(self.height_var.get()))
         except ValueError:
             orig_w, orig_h = 16, 9
+        if self._preview_pil is not None:
+            orig_w, orig_h = self._preview_pil.size
 
         avail_w = max(120, cw - 32)
         avail_h = max(80, ch - 32)
         ratio = min(avail_w / orig_w, avail_h / orig_h) * self.zoom_level
-        target_w = max(64, min(2560, int(orig_w * ratio)))
-        target_h = max(36, min(1440, int(orig_h * ratio)))
+        target_w = max(64, min(3200, int(orig_w * ratio)))
+        target_h = max(36, min(1800, int(orig_h * ratio)))
 
         try:
             if self.compare_ab_mode and self.previous_preview_source and os.path.exists(self.previous_preview_source):
                 half_w = max(64, target_w // 2 - 4)
-                half_h = max(36, target_h // 2)
-                self.tk_prev_compare_img = self._get_preview_image(self.previous_preview_source, half_w, half_h, "prev")
-                self.tk_preview_img = self._get_preview_image(self.current_preview_source, half_w, half_h, "cur")
-                self.preview_canvas.create_image(cw * 0.25 + self.pan_x, ch * 0.5 + self.pan_y,
-                                                 image=self.tk_prev_compare_img, anchor="center")
-                self.preview_canvas.create_image(cw * 0.75 + self.pan_x, ch * 0.5 + self.pan_y,
-                                                 image=self.tk_preview_img, anchor="center")
-                self.preview_canvas.create_line(cw * 0.5, 16, cw * 0.5, ch - 16, fill=self.c_accent, width=2)
-                self.preview_canvas.create_text(cw * 0.25, 24, text="A // PREVIOUS", fill=self.c_muted, font=("Monospace", 9, "bold"))
-                self.preview_canvas.create_text(cw * 0.75, 24, text="B // CURRENT", fill=self.c_accent, font=("Monospace", 9, "bold"))
-            else:
-                self.tk_preview_img = self._get_preview_image(self.current_preview_source, target_w, target_h, "cur")
-                self.preview_canvas.create_image(cw * 0.5 + self.pan_x, ch * 0.5 + self.pan_y,
-                                                 image=self.tk_preview_img, anchor="center")
+                half_h = max(36, int(half_w * orig_h / orig_w))
+                self.tk_prev_compare_img = self._get_preview_image(self.previous_preview_source, half_w, half_h,
+                                                                   "prev", self._prev_preview_pil)
+                self.tk_preview_img = self._get_preview_image(self.current_preview_source, half_w, half_h,
+                                                              "cur", self._preview_pil)
+                cv.create_image(cw * 0.25 + self.pan_x, ch * 0.5 + self.pan_y, image=self.tk_prev_compare_img)
+                cv.create_image(cw * 0.75 + self.pan_x, ch * 0.5 + self.pan_y, image=self.tk_preview_img)
+                cv.create_line(cw * 0.5, 16, cw * 0.5, ch - 16, fill=self.c_accent, width=2)
+                cv.create_text(cw * 0.25, 24, text="A // PREVIOUS", fill=self.c_muted, font=("Monospace", 9, "bold"))
+                cv.create_text(cw * 0.75, 24, text="B // CURRENT", fill=self.c_accent, font=("Monospace", 9, "bold"))
+                return
+            new_img = self._get_preview_image(self.current_preview_source, target_w, target_h, "cur", self._preview_pil)
+            new_pil = getattr(new_img, "_pil", None)
+            old = self._shown_pil
+            self._shown_pil = new_pil
+            if fade and HAS_PIL and old is not None and new_pil is not None and old.size == new_pil.size:
+                self._crossfade(old, new_pil)
+                return
+            self.tk_preview_img = new_img
+            cv.create_image(cw * 0.5 + self.pan_x, ch * 0.5 + self.pan_y, image=self.tk_preview_img, tags="img")
+            if fade and HAS_PIL and new_pil is not None:
+                self._fade_in(new_pil)
         except subprocess.TimeoutExpired:
-            self.preview_canvas.create_text(cw * 0.5, ch * 0.5,
-                                            text="Preview timeout", fill=self.c_muted)
+            cv.create_text(cw * 0.5, ch * 0.5, text="Preview timeout", fill=self.c_muted)
         except Exception as exc:
-            self.preview_canvas.create_text(cw * 0.5, ch * 0.5,
-                                            text=f"Preview: {exc}", fill=self.c_muted)
+            cv.create_text(cw * 0.5, ch * 0.5, text=f"Preview: {exc}", fill=self.c_muted)
 
+    def _crossfade(self, old, new, ms=320):
+        cv = self.preview_canvas
+        if self._fade is not None:
+            self._fade.cancel()
+        cw, ch = cv.winfo_width(), cv.winfo_height()
+        holder = {}
+
+        def step(t):
+            frame = Image.blend(old, new, t)
+            holder["img"] = ImageTk.PhotoImage(frame)
+            cv.delete("img")
+            cv.create_image(cw * 0.5 + self.pan_x, ch * 0.5 + self.pan_y, image=holder["img"], tags="img")
+            self.tk_preview_img = holder["img"]
+        self._fade = Tween(self, ms, step, ease=ease_in_out)
+
+    def _fade_in(self, new, ms=360):
+        black = Image.new("RGB", new.size, (6, 8, 13))
+        self._crossfade(black, new, ms)
+
+    def _draw_empty_state(self, cw, ch):
+        cv = self.preview_canvas
+        # soft concentric "radar" motif instead of a bare text placeholder
+        cx, cy = cw * 0.5, ch * 0.5 - 20
+        for i in range(6, 0, -1):
+            r = 26 * i
+            cv.create_oval(cx - r, cy - r, cx + r, cy + r, outline=lerp_hex("#06080D", self.c_border, 1 - i / 7),
+                           width=1)
+        cv.create_text(cx, cy, text="◈", fill=self.c_accent, font=("Sans", 26, "bold"))
+        cv.create_text(cx, cy + 190, text=tr("canvas_ph_1"), fill="#4E5D78", font=("Sans", 15, "bold"))
+        cv.create_text(cx, cy + 220, text=tr("kbd_hint"), fill="#6E809E",
+                       font=("Sans", max(10, int(10.5 * self.ui_scale))))

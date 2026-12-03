@@ -14,8 +14,12 @@ from .engines_extra import (
     gen_torus_knot, gen_mobius, gen_icosahedron,
     gen_celtic_knot, gen_astrolabe_pro, gen_cyber_circuit, gen_smith_chart
 )
+from .engines_next import (
+    gen_attractor, gen_physarum, gen_fluid, gen_galaxy, gen_aurora, gen_truchet,
+    gen_circle_pack, gen_dunes, gen_field_lines, gen_ripple, gen_retrowave
+)
 from .engines_art import (
-    gen_vortex, gen_attractor, gen_penrose, gen_reaction, gen_voronoi,
+    gen_vortex, gen_penrose, gen_reaction, gen_voronoi,
     gen_flowfield, gen_boids, gen_lsystem, gen_bauhaus, gen_ukiyoe,
     gen_opart, gen_stained, gen_maze, gen_spirograph, gen_plasma,
     gen_ridge, gen_phyllotaxis, gen_origami, gen_caustics, gen_diffraction
@@ -610,5 +614,9 @@ def get_all_renderers(gpx_path: str = "") -> dict:
         "torus_knot": gen_torus_knot, "mobius": gen_mobius, "icosahedron": gen_icosahedron,
         "celtic_knot": gen_celtic_knot, "astrolabe_pro": gen_astrolabe_pro,
         "cyber_circuit": gen_cyber_circuit, "smith_chart": gen_smith_chart,
-            }
+        # v15 engines
+        "physarum": gen_physarum, "fluid": gen_fluid, "galaxy": gen_galaxy, "aurora": gen_aurora,
+        "truchet": gen_truchet, "circle_pack": gen_circle_pack, "dunes": gen_dunes,
+        "field_lines": gen_field_lines, "ripple": gen_ripple, "retrowave": gen_retrowave,
+    }
 

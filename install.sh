@@ -3,7 +3,7 @@ set -euo pipefail
 
 APP_ID="vectorwallgen"
 APP_NAME="VectorWallGen"
-APP_VERSION="14.0"
+APP_VERSION="15.0"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 INSTALL_DIR="$HOME/.local/share/$APP_ID"
@@ -222,7 +222,7 @@ vectorwallgen \- 5K procedural vector and live HTML5 wallpaper generator for Lin
 .B vectorwallgen
 [\fIOPTIONS\fR]
 .SH DESCRIPTION
-VectorWallGen renders high-resolution 5K/8K vector scenes across 66 scientific and generative art engines, 24 curated palettes, multi-monitor splits, and interactive HTML5 live wallpapers.
+VectorWallGen renders high-resolution 5K/8K vector scenes across 76 scientific and generative art engines, 24 curated palettes, multi-monitor splits, and interactive HTML5 live wallpapers.
 .SH OPTIONS
 .TP
 .BR \-\-cli
@@ -271,8 +271,8 @@ Name=$APP_NAME
 Name[pl]=$APP_NAME
 GenericName=5K Procedural Wallpaper Generator
 GenericName[pl]=Generator proceduralnych tapet 5K
-Comment=66 scientific and artistic SVG engines, live HTML5 scenes, 24 palettes
-Comment[pl]=66 silnikow SVG naukowych i artystycznych, zywe sceny HTML5, 24 palety
+Comment=76 scientific and artistic SVG engines, live HTML5 scenes, 24 palettes
+Comment[pl]=76 silnikow SVG naukowych i artystycznych, zywe sceny HTML5, 24 palety
 Exec=$BIN_DIR/$APP_ID
 Icon=$APP_ID
 Terminal=false

@@ -1,5 +1,24 @@
 import math
+import os
+import re
 from .geometry import _fit_hud_width
+
+_BARE_AMP = re.compile(r"&(?!(?:[A-Za-z][A-Za-z0-9]*|#\d+|#x[0-9A-Fa-f]+);)")
+
+
+def xml_text(value) -> str:
+    """Escape user/palette text for use inside SVG text nodes and attributes."""
+    return (str(value).replace("&", "&amp;").replace("<", "&lt;")
+            .replace(">", "&gt;").replace('"', "&quot;"))
+
+
+def write_svg(path: str, text: str) -> None:
+    """Write an SVG atomically, fixing bare '&' so librsvg/browsers never reject it."""
+    text = _BARE_AMP.sub("&amp;", text)
+    tmp = f"{path}.part"
+    with open(tmp, "w", encoding="utf-8") as fh:
+        fh.write(text)
+    os.replace(tmp, path)
 
 def svg_header_and_frame(W, H, sc, margin, palette):
     grid_step = max(90, int(180 * sc))
@@ -279,8 +298,7 @@ class CanvasComposer:
             out.append(f'<text x="{W - int(28*sc)}" y="{H - int(22*sc)}" text-anchor="end" font-family="JetBrains Mono, monospace" font-size="{max(8,int(9.5*sc))}" fill="{ink}" opacity="0.38" letter-spacing="1.5">{self.title} // #{self.seed}</text>')
 
         out.append("</svg>")
-        with open(out_svg, "w", encoding="utf-8") as fh:
-            fh.write("\n".join(out))
+        write_svg(out_svg, "\n".join(out))
 
 
 def build_involute_gear_svg(cx, cy, r_pitch, teeth, spoke_count, stroke_col, fill_col, sw, phase=0.0, spin_period=0):
