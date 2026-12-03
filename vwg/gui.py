@@ -684,7 +684,7 @@ class Studio2026GUI(tk.Tk):
                                    justify="left", wraplength=INSPECTOR_W - 80)
         self.eng_detail.pack(fill="x", pady=(10, 0))
         gpx = tk.Frame(card, bg=t["card"])
-        gpx.pack(fill="x", pady=(10, 0))
+        self.gpx_row = gpx      # only shown for the map engine, the one that can draw a track
         self.gpx_lbl = self._label(gpx, self._gpx_text(), muted=True, size=9)
         self.gpx_lbl.pack(side="left", fill="x", expand=True)
         self.gpx_clear_btn = Button(gpx, "✕", variant="outline", height=28, font=F(9), command=self._clear_gpx,
@@ -692,6 +692,7 @@ class Studio2026GUI(tk.Tk):
         Button(gpx, tr("gpx_btn2"), variant="outline", height=28, font=F(9),
                command=self._browse_gpx).pack(side="right")
         self._refresh_engine_list()
+        self._sync_gpx_row()
 
         card = self._card(page, "card_palette", hint=f"{len(PALETTE_CATALOG)}")
         self.pal_list = ListView(card, height=244, width=INSPECTOR_W - 76, on_select=self._select_palette)
@@ -1442,6 +1443,21 @@ class Studio2026GUI(tk.Tk):
                 lst.select(key, animate_sel=animate_)
         self._update_summary()
         self._update_sim_hint()
+        self._sync_gpx_row()
+
+    def _sync_gpx_row(self):
+        """Show the GPX controls only while the map engine is selected (no other engine reads a track)."""
+        row = getattr(self, "gpx_row", None)
+        if row is None:
+            return
+        try:
+            if self.selected_engine == "map":
+                if not row.winfo_manager():
+                    row.pack(fill="x", pady=(10, 0))
+            elif row.winfo_manager():
+                row.pack_forget()
+        except tk.TclError:
+            pass
 
     def _fill_palette_list(self):
         rows = []
