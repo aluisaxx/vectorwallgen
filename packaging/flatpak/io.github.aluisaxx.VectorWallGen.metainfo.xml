@@ -30,6 +30,7 @@
     <control>keyboard</control>
   </supports>
   <releases>
+    <release version="17.0" date="2026-12-03"/>
     <release version="16.4" date="2026-12-03"/>
   </releases>
 </component>

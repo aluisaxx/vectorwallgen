@@ -47,8 +47,12 @@ HAS_PIL = True
 _LANCZOS = getattr(getattr(Image, "Resampling", Image), "LANCZOS", None)
 _BILINEAR = getattr(getattr(Image, "Resampling", Image), "BILINEAR", None)
 
-PAGES = ("studio", "comp", "auto", "gallery")
-PAGE_ICONS = {"studio": "◈", "comp": "◐", "auto": "⟳", "gallery": "★"}
+PAGES = ("studio", "now", "comp", "auto", "gallery")
+PAGE_ICONS = {"studio": "◈", "now": "☁", "comp": "◐", "auto": "⟳", "gallery": "★"}
+MOOD_LABELS = {"neutral": "mood_neutral", "golden": "mood_golden", "nocturne": "mood_nocturne", "aurora": "mood_aurora",
+               "blueprint": "mood_blueprint", "cyber-bloom": "mood_cyber", "solar-flare": "mood_solar",
+               "crt-amber": "mood_crt", "teal-orange": "mood_teal", "rose-dusk": "mood_rose", "deep-sea": "mood_sea",
+               "ember": "mood_ember"}
 CAT_COLORS = {"SCI": "sci", "ART": "art", "3D": "d3", "PRO": "pro"}
 PREVIEW_RADIUS = 18
 RAIL_W = 78
@@ -524,20 +528,31 @@ class Studio2026GUI(tk.Tk):
             return
         t = self.t
         target = self._nav_items[page][0] + 3
-        for p, (_, icon, lbl) in self._nav_items.items():
-            on = p == page
-            self.rail.itemconfigure(icon, fill=t["accent"] if on else t["muted"])
-            self.rail.itemconfigure(lbl, fill=t["fg"] if on else t["muted"])
         if self._nav_y is None or not animate_:
+            for p, (_, icon, lbl) in self._nav_items.items():
+                on = p == page
+                self.rail.itemconfigure(icon, fill=t["accent"] if on else t["muted"])
+                self.rail.itemconfigure(lbl, fill=t["fg"] if on else t["muted"])
             self._nav_y = target
             self.rail.coords(self._nav_sel, RAIL_W / 2, target)
             return
         start = self._nav_y
+        # each item's colour follows the pill: it lights up as the pill arrives and dims as it leaves
+        cols = {p: (self.rail.itemcget(icon, "fill"), self.rail.itemcget(lbl, "fill"))
+                for p, (_, icon, lbl) in self._nav_items.items()}
 
         def step(e):
             self._nav_y = start + (target - start) * e
             self.rail.coords(self._nav_sel, RAIL_W / 2, self._nav_y)
-        animate(self, "nav", 300, step, ease=ease_out_quint)
+            for p, (_, icon, lbl) in self._nav_items.items():
+                on = p == page
+                ci, cl = cols[p]
+                try:
+                    self.rail.itemconfigure(icon, fill=mix(ci, t["accent"] if on else t["muted"], e))
+                    self.rail.itemconfigure(lbl, fill=mix(cl, t["fg"] if on else t["muted"], e))
+                except (tk.TclError, ValueError):
+                    pass
+        animate(self, "nav", 420, step, ease=ease_out_quint)
 
     # ------------------------------------------------------------------ inspector
     def _build_inspector(self, parent):
@@ -594,6 +609,7 @@ class Studio2026GUI(tk.Tk):
 
         self.pages = {p: tk.Frame(self.insp_inner, bg=t["panel"]) for p in PAGES}
         self._build_page_studio(self.pages["studio"])
+        self._build_page_now(self.pages["now"])
         self._build_page_comp(self.pages["comp"])
         self._build_page_auto(self.pages["auto"])
         self._build_page_gallery(self.pages["gallery"])
@@ -694,6 +710,136 @@ class Studio2026GUI(tk.Tk):
                command=self._randomize_custom_harmony).pack(side="left")
         Button(row, tr("btn_from_photo"), icon="▣", variant="outline", height=32, font=F(9),
                command=self._palette_from_photo).pack(side="left", padx=(8, 0))
+
+    # ---- page: this moment (scene from the time, the season and the weather)
+    def _build_page_now(self, page):
+        from .skyview import SkyView
+        t = self.t
+        self._moment = None
+        self._moment_at = 0.0
+        card = self._card(page, "card_now")
+        self.sky = SkyView(card, width=INSPECTOR_W - 76, height=172, bg=t["card"])
+        self.sky.pack(fill="x")
+        self.now_head = tk.Label(card, text=tr("now_looking"), bg=t["card"], fg=t["fg"], font=F(15, "bold"),
+                                 anchor="w")
+        self.now_head.pack(fill="x", pady=(14, 2))
+        self.now_sub = tk.Label(card, text="", bg=t["card"], fg=t["muted"], font=F(9), anchor="w", justify="left",
+                                wraplength=INSPECTOR_W - 80)
+        self.now_sub.pack(fill="x")
+        chips = tk.Frame(card, bg=t["card"])
+        chips.pack(fill="x", pady=(12, 0))
+        self.now_chips = []
+        for _i in range(3):
+            lb = tk.Label(chips, text="", bg=t["track"], fg=t["fg"], font=F(9, "bold", "mono"), padx=10, pady=5)
+            lb.pack(side="left", padx=(0, 6))
+            self.now_chips.append(lb)
+        row = tk.Frame(card, bg=t["card"])
+        row.pack(fill="x", pady=(14, 0))
+        Button(row, tr("btn_paint_now"), icon="✦", variant="primary", height=38,
+               command=self._paint_moment).pack(side="left", padx=(0, 8))
+        Button(row, tr("btn_now_refresh"), icon="⟳", variant="outline", height=38,
+               command=lambda: self._refresh_moment(force=True)).pack(side="left")
+
+        card = self._card(page, "card_now_place")
+        tk.Label(card, text=tr("scene_loc"), bg=t["card"], fg=t["muted"], font=F(9), anchor="w", justify="left",
+                 wraplength=INSPECTOR_W - 80).pack(fill="x", pady=(0, 8))
+        loc_row = tk.Frame(card, bg=t["card"])
+        loc_row.pack(fill="x")
+        self._entry(loc_row, self.weather_loc_var, mono=True, ph="52.23, 21.01").pack(side="left", fill="x",
+                                                                                     expand=True)
+        Button(loc_row, tr("btn_now_check"), variant="tonal", height=34,
+               command=lambda: self._refresh_moment(force=True)).pack(side="left", padx=(8, 0))
+        self.now_weather_lbl = tk.Label(card, text="", bg=t["card"], fg=t["muted"], font=F(8, "bold", "mono"),
+                                        anchor="w", justify="left", wraplength=INSPECTOR_W - 80)
+        self.now_weather_lbl.pack(fill="x", pady=(10, 0))
+
+        card = self._card(page, "card_now_daily")
+        tk.Label(card, text=tr("now_daily_desc"), bg=t["card"], fg=t["muted"], font=F(9), anchor="w",
+                 justify="left", wraplength=INSPECTOR_W - 80).pack(fill="x", pady=(0, 10))
+        Toggle(card, tr("tg_scene"), self.scene_var).pack(anchor="w", pady=(0, 10))
+        Button(card, tr("btn_now_daily"), icon="⟳", variant="tonal", height=34,
+               command=self._enable_moment_daily).pack(anchor="w")
+
+    def _refresh_moment(self, force=False):
+        """Pick the scene for right now (weather in a background thread, if a location is set)."""
+        if not force and self._moment is not None and time.time() - self._moment_at < 600:
+            return
+        self._moment_at = time.time()
+        self.now_head.configure(text=tr("now_looking"))
+        text = self.weather_loc_var.get()
+        engines = {e[0] for e in ENGINES_CATALOG}
+
+        def work():
+            from .scenes import fetch_weather, parse_location, pick_scene
+            loc_ = parse_location(text)
+            weather = fetch_weather(loc_) if loc_ else None
+            try:
+                scene = pick_scene(weather=weather, location=loc_, available=engines)
+            except Exception as exc:
+                self._post(self._log, f"[WARN] scene: {exc}")
+                return
+            self._post(self._show_moment, scene, weather, loc_, bool(text.strip()))
+        threading.Thread(target=work, daemon=True).start()
+
+    def _show_moment(self, scene, weather, loc_, wanted_weather):
+        self._moment = scene
+        hour = scene.get("hour", 12.0)
+        part = ("now_night" if scene.get("night") else "now_morning" if hour < 11 else
+                "now_afternoon" if hour < 17 else "now_evening")
+        head_txt = tr("now_k_" + scene["kind"])
+        if scene["kind"] != "night":
+            head_txt += f" · {tr(part)}"
+        self.now_head.configure(text=head_txt)
+        self.now_sub.configure(text=tr("now_pick", engine=scene["engine"], palette=scene["palette"]))
+        mood = tr(MOOD_LABELS.get(scene["mood"], "mood_neutral"))
+        for lb, txt in zip(self.now_chips, (scene["engine"], scene["palette"], mood)):
+            lb.configure(text=txt)
+        if weather:
+            self.now_weather_lbl.configure(text=tr("now_weather", temp=f"{weather['temp']:.0f}",
+                                                   wind=f"{weather['wind']:.0f}", cloud=f"{weather['cloud']:.0f}"),
+                                           fg=self.t["ok"])
+        elif wanted_weather and not loc_:
+            self.now_weather_lbl.configure(text=tr("now_bad_loc"), fg=self.t["err"])
+        elif wanted_weather:
+            self.now_weather_lbl.configure(text=tr("now_offline"), fg=self.t["muted"])
+        else:
+            self.now_weather_lbl.configure(text=tr("now_no_loc"), fg=self.t["muted"])
+        self.sky.set_scene(scene)
+        # the headline slides in
+        head = self.now_head
+        def step(e):
+            try:
+                head.configure(fg=mix(self.t["card"], self.t["fg"], e))
+                head.pack_configure(padx=(int(14 * (1 - e)), 0))
+            except tk.TclError:
+                pass
+        animate(self, "now-head", 520, step, ease=ease_out_quint)
+
+    def _paint_moment(self):
+        if self.is_busy:
+            self._toast(tr("toast_theme_busy"), "info")
+            return
+        scene = self._moment
+        if scene is None:
+            from .scenes import pick_scene
+            scene = pick_scene(available={e[0] for e in ENGINES_CATALOG})
+            self._show_moment(scene, None, None, False)
+        self.seed_var.set(str(random.randint(100000, 999999)))
+        self.mood_var.set(scene["mood"])
+        self._select_engine(scene["engine"])
+        self._select_palette(scene["palette"])
+        self._log(f"[SCENE] {scene['kind']}: {scene['engine']} · {scene['palette']} · {scene['mood']}"
+                  f"  ({scene.get('reason', '')})")
+        self._toast(tr("toast_now", what=tr("now_k_" + scene["kind"])), "ok")
+        self._start_generation(draft_mode=True)
+
+    def _enable_moment_daily(self):
+        self.scene_var.set(True)
+        self._enable_systemd_daemon()
+        if is_systemd_timer_active():
+            self._toast(tr("toast_now_daily"), "ok", ms=3200)
+        else:
+            self._toast(tr("toast_err"), "err")
 
     # ---- page: gallery (favourites)
     def _build_page_gallery(self, page):
@@ -1152,8 +1298,36 @@ class Studio2026GUI(tk.Tk):
                 frame.pack_forget()
         self.insp_canvas.yview_moveto(0.0)
         Clock.get(self).cancel("insp-scroll")
+        if page == "now" and hasattr(self, "sky"):
+            self._refresh_moment()
         if animate_ and prev != page:
             self._reveal_page()
+            self._cascade_cards(self.pages[page], down=PAGES.index(page) > PAGES.index(prev))
+
+    def _cascade_cards(self, frame, down=True):
+        """Cards settle into place one after another, like a deck being laid out."""
+        cards = [c for c in frame.winfo_children() if isinstance(c, Card)][:6]
+        gap = 22 if down else -10
+        for i, card in enumerate(cards):
+            try:
+                base = card.pack_info().get("pady", (0, 14))
+            except tk.TclError:
+                continue
+            parts = [int(float(v)) for v in (str(base).replace("(", " ").replace(")", " ").replace(",", " ").split())]
+            if not parts:
+                continue
+            top, bottom = parts[0], parts[-1]
+            delay = i * 0.11
+
+            def step(e, card=card, top=top, bottom=bottom, delay=delay):
+                k = max(0.0, min(1.0, (e - delay) / (1.0 - delay))) if delay < 1 else 1.0
+                k = 1 - (1 - k) ** 4
+                try:
+                    card.pack_configure(pady=(max(0, int(round(top + gap * (1 - k)))) if gap > 0 else top,
+                                              bottom + (int(round(-gap * (1 - k))) if gap < 0 else 0)))
+                except tk.TclError:
+                    pass
+            animate(self, ("cascade", i), 620, step, ease=lambda x: x)
 
     def _reveal_page(self):
         """Soft top-down reveal: a panel-coloured veil with a feathered edge glides away.

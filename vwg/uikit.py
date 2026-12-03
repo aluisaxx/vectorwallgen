@@ -973,13 +973,19 @@ class ListView(CanvasWidget):
         self._sel_item = self.create_image(6, 0, anchor="nw", state="hidden")
         self._hov_item = self.create_image(6, 0, anchor="nw", state="hidden")
         self._bar = self.create_image(0, 0, anchor="nw", state="hidden")
-        self.bind("<Configure>", lambda _e: self.render())
+        self.bind("<Configure>", lambda _e: self._on_resize())
         self.bind("<Motion>", self._motion)
         self.bind("<Leave>", lambda _e: self._set_hover(None))
         self.bind("<ButtonRelease-1>", self._click)
         self.bind("<Double-Button-1>", self._dbl)
         for ev in ("<MouseWheel>", "<Button-4>", "<Button-5>"):
             self.bind(ev, self._wheel)
+
+    def _on_resize(self):
+        m = self._max_scroll()
+        if self._scroll > m or self._target_scroll > m:
+            self._scroll = self._target_scroll = min(self._target_scroll, m)
+        self.render()
 
     # data
     def set_rows(self, rows, selected=None):
@@ -1091,11 +1097,16 @@ class ListView(CanvasWidget):
             self._sel_y = sel_y
             self._place_pills(True)
 
+    def _view_h(self):
+        """Visible height; before the first layout, the configured one (winfo_height is 1 then)."""
+        h = self.winfo_height()
+        return h if h > 1 else max(1, int(float(self.cget("height"))))
+
     def reveal(self, key, animate_scroll=True):
         i = self._index_of(key)
         if i is None:
             return
-        h = max(1, self.winfo_height())
+        h = self._view_h()
         top, bot = i * self.ROW_H, (i + 1) * self.ROW_H
         if top < self._target_scroll:
             self.scroll_to(top - 8, animate_scroll)
@@ -1103,7 +1114,7 @@ class ListView(CanvasWidget):
             self.scroll_to(bot - h + 8, animate_scroll)
 
     def _max_scroll(self):
-        return max(0.0, len(self._rows) * self.ROW_H - self.winfo_height() + 6)
+        return max(0.0, len(self._rows) * self.ROW_H - self._view_h() + 6)
 
     def scroll_to(self, y, animated=True):
         y = max(0.0, min(self._max_scroll(), y))
@@ -1126,7 +1137,7 @@ class ListView(CanvasWidget):
 
     def _draw_scrollbar(self):
         t = _theme.CURRENT
-        h = max(1, self.winfo_height())
+        h = self._view_h()
         total = len(self._rows) * self.ROW_H
         if total <= h:
             self.itemconfigure(self._bar, state="hidden")

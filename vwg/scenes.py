@@ -196,4 +196,5 @@ def pick_scene(now=None, weather=None, location=None, available=None):
         mood, why = "rose-dusk", why + ", sunrise"
     elif abs(hour - sset) < 1.0:
         mood, why = "golden", why + ", sunset"
-    return {"engine": engine, "palette": palette, "mood": mood, "reason": why}
+    return {"engine": engine, "palette": palette, "mood": mood, "reason": why, "kind": kind,
+            "night": bool(is_night), "hour": hour, "sunrise": rise, "sunset": sset}

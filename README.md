@@ -25,6 +25,12 @@ Procedural 5K/8K vector and live HTML5 wallpaper studio for Linux. Generates cri
   - Optional `systemd --user` hourly timer to automatically rotate wallpapers through the solar cycle (`SOL` → `MIDSOL` → `MIDLUNA` → `LUNA`).
 - **Bilingual Interface (PL / EN):** Instant live language switcher in the GUI and `--lang pl|en` CLI flag, plus Bash/Zsh tab completions and a `man` page.
 
+## What's new in v17.0
+
+- **Smoother simulations, straight walls.** The simulation drive was rebuilt. Bent curves are now made of cubic pieces whose handles follow the local stretch and turn of the flow, so ellipses, orbits and flowing lines stay perfectly smooth instead of showing small "broken" joins. In the geometric engines seen through rippling water (Bauhaus, brutalism, city, Penrose, Girih, isometric 3D and the other wave-driven ones), straight edges stay straight: only their corners ride the simulation. Orbits, contours and spirograph lobes that engines drew as many short straight steps are redrawn as true curves in every picture, while real corners stay sharp.
+- **This moment.** A new **Moment** page (☁ on the rail) shows what the time, the season and the weather pick right now, as a small animated sky: falling rain, drifting snow, a storm with lightning, fog banks, wind, a starry night with the moon, or a sun whose rays turn slowly, in colours that follow the hour. **Paint this moment** renders it, **Check** fetches the weather for your location, and one click lets the hourly wallpaper follow the scenes.
+- **Smoother interface.** Rail icons light up as the selection pill glides to them, cards settle into place one after another when you change pages, and the engine list no longer scrolls past its end when it opens on an engine near the bottom.
+
 ## What's new in v16.4
 
 - **Faster rendering.** Rasterising no longer gives every translucent shape its own offscreen layer, which made some engines up to 17 times slower than needed: at 4K, `topo_classic` went from 25.6 s to 4.3 s, `mycelium` from 12.3 s to 3.6 s and `astro` from 6.6 s to 0.9 s. `circle_pack` is 2 to 3 times faster with identical output. All 82 engines together render about a third faster.
@@ -45,37 +51,6 @@ Procedural 5K/8K vector and live HTML5 wallpaper studio for Linux. Generates cri
 - **Light/dark wallpaper pair.** **Render pair** (Automate page) and `--pair` render the same recipe with a light and a dark palette (SOL/LUNA, MIDSOL/MIDLUNA, PARCHMENT/NOIR, ...) and let the wallpaper follow the system colour scheme: natively on GNOME (`picture-uri` / `picture-uri-dark`) and KDE Plasma (a wallpaper package with `images` and `images_dark`); elsewhere a small watcher reads the XDG portal colour scheme (or the clock) and swaps the picture. `--pair-stop` stops it.
 - **Three new simulations (79 engines).** `erosion` carves a mountain range with thousands of rain droplets that pick up and drop sediment, then draws the hillshade, contour lines and the river network. `crystal` grows snowflake-like dendrites with a phase-field model of freezing, with growth rings marking the stages. `magnetic` scatters iron filings around bar magnets: each filing lines up with the field and drifts toward the poles, and field lines run from north to south.
 - **Fixed kaleidoscopes.** `kaleido-6/8/12` left an empty wedge near the canvas edge, because the mirrored source slice ran out of artwork before the corners. The source wedge now sits on the canvas's long axis and is scaled just enough to reach every corner, in landscape and portrait.
-
-## What's new in v16.2
-
-- **Sharper, faster preview.** The preview renders only the visible viewport. Zoom and pan resample on worker threads, so the window never stutters. Zoom now goes up to 400%, and deep zoom re-rasterises the SVG so lines stay crisp.
-- **Live colour grading.** Exposure, contrast, saturation, hue, temperature and bloom update the preview while you drag, without a re-render.
-- **The recipe travels with the picture.** Every final PNG stores its full recipe (engine, palette, seed, size and all settings) in a `tEXt` chunk named `vectorwallgen`. **Load** accepts PNGs as well as JSON presets, so any wallpaper you made can be reopened and tweaked.
-- **Undo and redo** for every setting (`Ctrl+Z`, `Ctrl+Y`).
-
-## What's new in v16.1
-
-- **A rewritten studio interface.** Every control is now drawn anti-aliased (Pillow sprites at 3× supersampling), so buttons, chips, toggles, sliders and lists have smooth rounded edges in both SOL and LUNA.
-- **New layout.** An icon rail on the left switches between Studio, Compose and Automate, and also holds the theme and language buttons. The inspector groups settings into rounded cards with a sticky Generate dock. The stage shows the preview with soft shadows, floating glass toolbars (zoom, A/B, PNG, HTML5, copy, set wallpaper, folder), toasts and a filmstrip history.
-- **Smooth motion.** All animations share one 60 fps clock and only move existing items. Page changes use a soft reveal instead of sliding the whole widget tree. The render animation blurs the current picture behind a glass card with a progress ring, then cross-fades into the result.
-- **Faster lists.** The engine, palette and preset lists are single canvases with gliding selection, so search and filtering update in a few milliseconds.
-
-## What's new in v16.0
-
-- **Every engine is driven by a simulation.** Engines that were geometric patterns now use their design only as a starting point. A physics simulation then moves every vertex: a **Navier-Stokes fluid** marbles op-art, guilloche, mazes and tilings; a **rippling water surface** (wave equation) bends Bauhaus, Penrose, Girih and the 3D wireframes; and **N-body gravity** sweeps the astronomy engines. The strength is a slider in the GUI (Composition & FX → Simulation drive) and a CLI flag (`--sim-drive 0..1.5`, default 0.6; `0` turns it off).
-- **Rebuilt simulations:** `lenia` (FFT ring-kernel continuous life), `caustics` (wave equation plus a Snell-refraction photon map), `phyllotaxis` (Douady-Couder meristem, where Fibonacci spirals emerge on their own), `cymatics` (sand grains settling on a vibrating Chladni plate), `lsystem` (Runions space-colonisation trees with the pipe model) and `dunes` (Werner sand-slab model with saltation, lee shadows and avalanches).
-- **SOL / LUNA themes:** a light (SOL) and a dark (LUNA) interface. Switching is live, with a fade, and the choice is remembered.
-- **One coherent set of controls:** rounded chips, toggle switches and sliders replace every stock Tk radio button, checkbox, scale and button. Buttons have hover and press feedback.
-- **Smoother motion:** pages slide in the direction you travel. While a render runs, the old picture melts into a blur behind an animated progress ring, and the new picture cross-fades out of the blur.
-- **Smaller fixes:** the `topo_classic` hillshade is smooth instead of blocky.
-
-## What's new in v15.0
-
-- **10 new engines:** `physarum` (slime-mould transport network), `fluid` (Navier-Stokes stable fluids with streamlines), `galaxy` (spiral density-wave galaxy), `aurora` (aurora borealis over a lake), `truchet`, `circle_pack`, `dunes`, `field_lines` (electric field + equipotentials), `ripple` (wave interference) and `retrowave`. The `attractor` engine was rewritten: it now always finds a chaotic orbit and draws smooth density bands.
-- **Colour grade & optics:** exposure, contrast, saturation, hue, temperature, HDR bloom, real RGB chromatic aberration, palette tritone, embossed paper texture and 4 new split-tone moods (`teal-orange`, `rose-dusk`, `deep-sea`, `ember`). All are also CLI flags (`--bloom 0.8 --exposure 0.2 --duotone ...`).
-- **True symmetry:** mirror, quad and kaleidoscope modes now cut and reflect only the artwork, so the frame and text stay readable.
-- **Smoother studio:** renders run in worker processes (the window never freezes), previews decode in the background and crossfade in, toasts, animated tabs and buttons, a render progress bar, and **Variations ×4** (`Ctrl+E`) to pick the best of four seeds.
-- **Fixes:** 9 engines produced SVGs that `rsvg-convert` rejected when the palette name contained `&`; "clean canvas" mode did nothing on most engines; the window was taller than 1080p screens and hid the render buttons; the 3D/Life filter missed 3 engines; the default output folder was the hidden `~/.Pictures`.
 
 ## Requirements
 
@@ -111,6 +86,7 @@ vectorwallgen/
     ├── engines_v164.py       # v16.4 simulations: ant colony, lightning (dielectric breakdown), differential growth
     ├── photopalette.py       # Palette from a photo (k-means in Lab)
     ├── scenes.py             # Scenes from the time of day, season and Open-Meteo weather
+    ├── skyview.py            # Animated sky for the Moment page (rain, snow, storm, fog, wind, night, sun)
     ├── gallery.py            # Favourites gallery (recipe + thumbnail + preview)
     ├── audioreact.py         # Music-reactive live wallpaper (parec/pw-record -> mpv IPC)
     ├── raster.py             # SVG -> PNG: rsvg-convert, or librsvg in-process through PyGObject
@@ -220,4 +196,4 @@ no credits, its fully vibe-coded
 ## Contributors
 
 - **[@aluisaxx](https://github.com/aluisaxx)**: author and maintainer
-- **Claude** (Anthropic): co-developer of v15.0 to v16.4 (simulation engines and driver, colour grading, SOL/LUNA GUI rework, v16.1 interface rewrite, v16.2 preview and recipes, v16.3 live wallpaper, monitor spans and light/dark pairs, v16.4 speed-ups, Flatpak, photo palettes, scenes, gallery and music reaction, bug fixes)
+- **Claude** (Anthropic): co-developer of v15.0 to v17.0 (simulation engines and driver, colour grading, SOL/LUNA GUI rework, v16.1 interface rewrite, v16.2 preview and recipes, v16.3 live wallpaper, monitor spans and light/dark pairs, v16.4 speed-ups, Flatpak, photo palettes, scenes, gallery and music reaction, v17.0 smooth simulation drive and Moment page, bug fixes)
