@@ -31,8 +31,8 @@ from .catalog import ENGINES_CATALOG, series_prefix
 from .composer import xml_text
 from .render_worker import render_job, get_pool, warm_up_pool, shutdown_pool
 from .simdrive import SIM_DRIVE_DEFAULT, sim_mode_for
-from .system_io import (ensure_output_subdirs, resolve_output_suffix, install_systemd_diurnal_timer,
-                        remove_systemd_diurnal_timer, is_systemd_timer_active, set_linux_wallpaper,
+from .system_io import (read_png_preset, write_png_preset, ensure_output_subdirs, resolve_output_suffix,
+                        install_systemd_diurnal_timer, remove_systemd_diurnal_timer, is_systemd_timer_active, set_linux_wallpaper,
                         copy_png_to_clipboard)
 from .uikit import (F, Button, Card, ChipGrid, Clock, ListView, Segmented, Slider, Toggle, Tooltip, animate,
                     circle, contrast_on, ease_in_out, ease_out_cubic, ease_out_quint, init_fonts, mix, ring_pil,
@@ -157,18 +157,31 @@ class Studio2026GUI(tk.Tk):
         self.zoom_var = tk.StringVar(value="1.0")
         self.search_var.trace_add("write", self._on_search_change)
         self.cat_filter_var.trace_add("write", self._on_search_change)
+        for _gv in self.grade_vars.values():
+            _gv.trace_add("write", self._on_grade_change)
         self.sim_drive_var.trace_add("write", lambda *_a: self._update_sim_hint())
         self.width_var.trace_add("write", lambda *_a: self._update_summary())
         self.height_var.trace_add("write", lambda *_a: self._update_summary())
         self.seed_var.trace_add("write", lambda *_a: self._update_summary())
 
         self._load_state_values(st)
+        self._undo, self._redo = [], []
+        self._restoring = False
+        for _v in [self.width_var, self.height_var, self.seed_var, self.split_var, self.sig_var, self.sym_var,
+                   self.mood_var, self.stroke_scale_var, self.html_speed_var, self.sim_drive_var,
+                   self.neon_glow_var, self.film_grain_var, self.clean_no_hud_var, self.chromatic_var,
+                   self.scanlines_var, self.vignette_var, self.duotone_var, self.paper_var,
+                   *self.grade_vars.values()]:
+            _v.trace_add("write", self._snapshot_soon)
         self._build()
+        self._history_mark = json.dumps(self._preset_dict(), sort_keys=True)
         self._bind_shortcuts()
         self._bind_wheel()
         self.protocol("WM_DELETE_WINDOW", self._on_close)
         self.after(30, self._pump_ui_queue)
         self.after(400, warm_up_pool)
+        # warm numpy (used by live grading) off the UI thread so the first slider drag is instant
+        self.after(900, lambda: threading.Thread(target=lambda: self._grade_affine({}), daemon=True).start())
 
     # ================================================================== infrastructure
     def _post(self, fn, *args):
@@ -214,6 +227,9 @@ class Studio2026GUI(tk.Tk):
         self.bind("<Control-f>", lambda _e: self._focus_search())
         self.bind("<Control-l>", lambda _e: self._set_ui_theme("sol" if self.ui_theme_name == "luna" else "luna"))
         self.bind("<Escape>", lambda _e: self._exit_variations())
+        self.bind("<Control-z>", lambda _e: self._undo_redo(False))
+        self.bind("<Control-y>", lambda _e: self._undo_redo(True))
+        self.bind("<Control-Shift-Z>", lambda _e: self._undo_redo(True))
         for i, p in enumerate(PAGES, 1):
             self.bind(f"<Alt-Key-{i}>", lambda _e, pg=p: self._switch_tab(pg))
 
@@ -777,7 +793,7 @@ class Studio2026GUI(tk.Tk):
         row = tk.Frame(card, bg=t["card"])
         row.pack(fill="x")
         Button(row, tr("btn_load2"), icon="⭳", variant="tonal", height=34, command=self._load_preset,
-               tip="JSON").pack(side="left", padx=(0, 8))
+               tip=lambda: tr("tip_load_png")).pack(side="left", padx=(0, 8))
         Button(row, tr("btn_save2"), icon="⭱", variant="tonal", height=34, command=self._save_preset,
                tip="Ctrl+S").pack(side="left")
 
@@ -1078,6 +1094,8 @@ class Studio2026GUI(tk.Tk):
         lst.render()
 
     def _select_engine(self, key, animate_=True):
+        if key != self.selected_engine:
+            self._snapshot_soon()
         self.selected_engine = key
         for k, cat, title_field, desc_field in ENGINES_CATALOG:
             if k == key:
@@ -1112,6 +1130,8 @@ class Studio2026GUI(tk.Tk):
         self.pal_list.set_rows(rows, self.selected_palette)
 
     def _select_palette(self, key, animate_=True):
+        if key != self.selected_palette:
+            self._snapshot_soon()
         self.selected_palette = key
         lst = getattr(self, "pal_list", None)
         if lst is not None:
@@ -1229,13 +1249,15 @@ class Studio2026GUI(tk.Tk):
             self.gpx_lbl.configure(text=self._gpx_text(), fg=self.c_ok)
             self._select_engine("map")
 
-    def _save_preset(self):
-        data = {
+    def _preset_dict(self):
+        return {
+            "app": "vectorwallgen", "version": 1,
             "lang": i18n.get_lang(), "engine": self.selected_engine, "palette": self.selected_palette,
-            "custom_colors": self.custom_colors, "width": self.width_var.get(), "height": self.height_var.get(),
+            "custom_colors": dict(self.custom_colors), "width": self.width_var.get(), "height": self.height_var.get(),
             "split_cols": self.split_var.get(), "signature": self.sig_var.get(), "seed": self.seed_var.get(),
             "symmetry": self.sym_var.get(), "mood": self.mood_var.get(),
-            "stroke_scale": self.stroke_scale_var.get(), "html_speed": self.html_speed_var.get(),
+            "stroke_scale": round(float(self.stroke_scale_var.get()), 3),
+            "html_speed": round(float(self.html_speed_var.get()), 3),
             "neon_glow": self.neon_glow_var.get(), "film_grain": self.film_grain_var.get(),
             "clean_no_hud": self.clean_no_hud_var.get(), "chromatic": self.chromatic_var.get(),
             "scanlines": self.scanlines_var.get(), "vignette": self.vignette_var.get(),
@@ -1243,25 +1265,10 @@ class Studio2026GUI(tk.Tk):
             "grade": {k: round(v.get(), 3) for k, v in self.grade_vars.items()},
             "sim_drive": round(float(self.sim_drive_var.get()), 3),
         }
-        path = filedialog.asksaveasfilename(title=tr("dlg_save_preset"), defaultextension=".json",
-                                            filetypes=[(tr("dlg_preset_filter"), "*.json")],
-                                            initialfile=f"preset-{self.selected_engine}-{self.seed_var.get()}.json")
-        if path:
-            try:
-                with open(path, "w", encoding="utf-8") as fh:
-                    json.dump(data, fh, indent=2)
-                self._log(tr("preset_saved_log", path=path))
-                self._toast(tr("toast_preset"), "ok")
-            except OSError as exc:
-                messagebox.showerror(tr("err_preset_title"), tr("err_preset_msg", exc=exc))
 
-    def _load_preset(self):
-        path = filedialog.askopenfilename(title=tr("dlg_load_preset"), filetypes=[(tr("dlg_preset_filter"), "*.json")])
-        if not path:
-            return
+    def _apply_preset_dict(self, data):
+        self._restoring = True
         try:
-            with open(path, "r", encoding="utf-8") as fh:
-                data = json.load(fh)
             if "custom_colors" in data:
                 self.custom_colors.update(data["custom_colors"])
                 self._paint_swatches()
@@ -1282,10 +1289,96 @@ class Studio2026GUI(tk.Tk):
                 var.set(float((data.get("grade") or {}).get(k, 0.0)))
             self._select_engine(data.get("engine", "map"))
             self._select_palette(data.get("palette", "sol"))
+        finally:
+            self._restoring = False
+        self._history_mark = json.dumps(self._preset_dict(), sort_keys=True)
+
+    def _save_preset(self):
+        data = self._preset_dict()
+        path = filedialog.asksaveasfilename(title=tr("dlg_save_preset"), defaultextension=".json",
+                                            filetypes=[(tr("dlg_preset_filter"), "*.json")],
+                                            initialfile=f"preset-{self.selected_engine}-{self.seed_var.get()}.json")
+        if path:
+            try:
+                with open(path, "w", encoding="utf-8") as fh:
+                    json.dump(data, fh, indent=2)
+                self._log(tr("preset_saved_log", path=path))
+                self._toast(tr("toast_preset"), "ok")
+            except OSError as exc:
+                messagebox.showerror(tr("err_preset_title"), tr("err_preset_msg", exc=exc))
+
+    def _load_preset(self):
+        path = filedialog.askopenfilename(title=tr("dlg_load_preset"),
+                                          filetypes=[(tr("dlg_preset_png_filter"), "*.json *.png"),
+                                                     (tr("dlg_preset_filter"), "*.json"), ("PNG", "*.png")])
+        if path:
+            self._load_preset_path(path)
+
+    def _load_preset_path(self, path):
+        try:
+            if path.lower().endswith(".png"):
+                data = read_png_preset(path)
+                if data is None:
+                    self._toast(tr("toast_no_recipe"), "err", ms=3200)
+                    return
+            else:
+                with open(path, "r", encoding="utf-8") as fh:
+                    data = json.load(fh)
+            self._push_undo()
+            self._apply_preset_dict(data)
             self._log(tr("preset_loaded_log", name=os.path.basename(path)))
             self._start_generation(draft_mode=True)
         except Exception as exc:
             messagebox.showerror(tr("err_preset_title"), tr("err_preset_msg", exc=exc))
+
+    # ---- undo / redo of settings (debounced snapshots of the whole recipe)
+    def _snapshot_soon(self, *_a):
+        if getattr(self, "_restoring", False):
+            return
+        job = getattr(self, "_snap_job", None)
+        if job is not None:
+            try:
+                self.after_cancel(job)
+            except Exception:
+                pass
+        self._snap_job = self.after(450, self._snapshot)
+
+    def _snapshot(self):
+        self._snap_job = None
+        try:
+            cur = json.dumps(self._preset_dict(), sort_keys=True)
+        except (tk.TclError, ValueError):
+            return
+        prev = getattr(self, "_history_mark", None)
+        if prev is None:
+            self._history_mark = cur
+            return
+        if cur != prev:
+            self._undo.append(prev)
+            self._undo = self._undo[-80:]
+            self._redo = []
+            self._history_mark = cur
+
+    def _push_undo(self):
+        self._snapshot()
+        mark = getattr(self, "_history_mark", None)
+        if mark and (not self._undo or self._undo[-1] != mark):
+            self._undo.append(mark)
+            self._redo = []
+
+    def _undo_redo(self, redo=False):
+        w = self.focus_get()
+        if isinstance(w, tk.Entry):
+            return
+        self._snapshot()
+        src, dst = (self._redo, self._undo) if redo else (self._undo, self._redo)
+        if not src:
+            self._toast(tr("toast_nothing_redo" if redo else "toast_nothing_undo"), "info", ms=1400)
+            return
+        dst.append(self._history_mark)
+        state = src.pop()
+        self._apply_preset_dict(json.loads(state))
+        self._toast(tr("toast_redo" if redo else "toast_undo"), "info", ms=1200)
 
     def _paint_swatches(self):
         for k, b in getattr(self, "custom_btns", {}).items():
@@ -1389,13 +1482,13 @@ class Studio2026GUI(tk.Tk):
             self._log(tr("log_set_wall_err", exc=exc))
 
     # ================================================================== filmstrip
-    def _add_history_thumb(self, engine, palette, seed, source, thumb_img, vec=None):
+    def _add_history_thumb(self, engine, palette, seed, source, thumb_img, vec=None, grade=None):
         if thumb_img is None:
             return
         th = thumb_img.copy()
         th.thumbnail((136, 77), _LANCZOS)
         self.history_items.append({"engine": engine, "palette": palette, "seed": seed, "svg": source,
-                                   "pil": _rounded(th, 10), "lift": 0.0, "vec": vec})
+                                   "pil": _rounded(th, 10), "lift": 0.0, "vec": vec, "grade": grade})
         self.history_items = self.history_items[-14:]
         self._draw_filmstrip(animate_new=True)
 
@@ -1485,7 +1578,7 @@ class Studio2026GUI(tk.Tk):
         self._select_engine(it["engine"])
         self._select_palette(it["palette"])
         if os.path.exists(it["svg"]):
-            self._load_preview_async(it["svg"], it.get("vec"))
+            self._load_preview_async(it["svg"], it.get("vec"), it.get("grade"))
 
     # ================================================================== generation
     def _start_generation(self, draft_mode, mobile_pack=False, variations=False):
@@ -1581,7 +1674,8 @@ class Studio2026GUI(tk.Tk):
         tag = tr("tag_draft") if draft_mode else (tr("tag_pack") if mobile_pack else tr("tag_final"))
         self._log(tr("log_start", tag=tag, engine=mode_type.upper(), palette=color_mode.upper(), w=render_w,
                      h=render_h, seed=seed))
-        ctx = {"draft": draft_mode, "variations": variations, "mode_type": mode_type, "color_mode": color_mode,
+        ctx = {"grade": {k: float(fx.get(k, 0.0)) for k in self._GRADE_KEYS}, "recipe": self._preset_dict(),
+               "draft": draft_mode, "variations": variations, "mode_type": mode_type, "color_mode": color_mode,
                "seed": seed, "n": len(jobs)}
         threading.Thread(target=self._run_jobs, args=(jobs, ctx), daemon=True).start()
 
@@ -1609,6 +1703,12 @@ class Studio2026GUI(tk.Tk):
                 self._post(self._set_progress, done / max(1, ctx["n"]))
         except Exception as exc:
             self._post(self._log, f"[ERR] Render pool: {type(exc).__name__}: {exc}")
+        for r in results:
+            if r.get("png") and os.path.exists(r["png"]):
+                try:
+                    write_png_preset(r["png"], ctx["recipe"])     # the recipe travels inside the image
+                except Exception as exc:
+                    self._post(self._log, f"[WARN] recipe: {exc}")
         order = {j["tag"]: i for i, j in enumerate(jobs)}
         results.sort(key=lambda r: order.get(r.get("tag", ""), 0))
         payload = {"results": results, "pil": None, "thumb": None, "variations": []}
@@ -1658,15 +1758,17 @@ class Studio2026GUI(tk.Tk):
         if ctx["variations"] and payload["variations"]:
             self._stop_busy_overlay()
             self.variations = payload["variations"]
+            self._var_grade = ctx["grade"]
             self._redraw_preview_canvas()
             self._toast(tr("var_pick"), "info", ms=3000)
             return
         main = next((r for r in reversed(results) if r.get("preview") and r.get("tag") != "mobile"), ok[-1])
         self.variations = []
-        self._set_preview(main["preview"], payload.get("pil"), fit=payload.get("fit"), vec=main.get("svg"))
+        self._set_preview(main["preview"], payload.get("pil"), fit=payload.get("fit"), vec=main.get("svg"),
+                          grade=ctx["grade"])
         if payload.get("thumb") is not None:
             self._add_history_thumb(ctx["mode_type"], ctx["color_mode"], ctx["seed"], main["preview"],
-                                    payload["thumb"], vec=main.get("svg"))
+                                    payload["thumb"], vec=main.get("svg"), grade=ctx["grade"])
         finals = sorted((r for r in ok if r.get("png")), key=lambda r: r.get("tag") != "mobile")
         htmls = [r for r in ok if r.get("html")]
         if htmls:
@@ -1919,7 +2021,8 @@ class Studio2026GUI(tk.Tk):
         rx0, ry0 = ix0 + int(rx0 - ix0), iy0 + int(ry0 - iy0)
         rw, rh = max(8, int(round(rx1 - rx0))), max(8, int(round(ry1 - ry0)))
         return {"pil": pil, "ix0": ix0, "iy0": iy0, "dw": dw, "dh": dh, "vis": (x0, y0, x1, y1), "w": w, "h": h,
-                "rx0": rx0, "ry0": ry0, "rw": rw, "rh": rh, "fast": fast, "zoom": self.zoom_level}
+                "rx0": rx0, "ry0": ry0, "rw": rw, "rh": rh, "fast": fast, "zoom": self.zoom_level,
+                "live": getattr(self, "_live_grade", None)}
 
     def _tile_pixels(self, plan):
         """Pure PIL work for a plan (safe to run in a worker thread)."""
@@ -1932,6 +2035,7 @@ class Studio2026GUI(tk.Tk):
         box = (max(0.0, (rx0 - ix0) * sx), max(0.0, (ry0 - iy0) * sy),
                min(float(src.width), (rx0 + rw - ix0) * sx), min(float(src.height), (ry0 + rh - iy0) * sy))
         out = src.resize((rw, rh), _BILINEAR if fast else _LANCZOS, box=box)
+        out = self._apply_live_grade(out, plan.get("live"), dh)
         vis = None
         if not fast:
             x0, y0 = plan["vis"][:2]
@@ -2092,6 +2196,75 @@ class Studio2026GUI(tk.Tk):
         if time.perf_counter() - self._fast_last < 0.4:
             self._fast_poll = self.after(4, self._poll_fast)
 
+    # ---- live grading: the grade is a colour matrix, so the preview can show the new grade
+    # exactly and instantly by applying (new grade) x (grade it was rendered with)^-1 to it
+    _GRADE_KEYS = ("exposure", "contrast", "saturation", "hue_shift", "temperature", "bloom")
+
+    def _grade_now(self):
+        out = {}
+        for k in self._GRADE_KEYS:
+            try:
+                out[k] = float(self.grade_vars[k].get())
+            except (tk.TclError, ValueError):
+                out[k] = 0.0
+        return out
+
+    @staticmethod
+    def _grade_affine(g):
+        import numpy as np
+        from .postprocess import _grade_matrix
+        vals = [float(v) for v in _grade_matrix(**{k: g.get(k, 0.0) for k in
+                                                  ("exposure", "contrast", "saturation", "hue_shift",
+                                                   "temperature")}).split()]
+        m = np.array(vals).reshape(4, 5)
+        a = np.eye(4)
+        a[:3, :3] = m[:3, :3]
+        a[:3, 3] = m[:3, 4]
+        return a
+
+    def _update_live_grade(self):
+        """Recompute the preview's live colour transform and redraw (quick frame, then quality)."""
+        self._grade_job = None
+        base = getattr(self, "_render_grade", None)
+        if base is None or not self.current_preview_source or self.is_busy or self.variations:
+            return
+        now = self._grade_now()
+        if all(abs(now[k] - base.get(k, 0.0)) < 1e-4 for k in self._GRADE_KEYS):
+            live = None
+        else:
+            import numpy as np
+            try:
+                d = self._grade_affine(now) @ np.linalg.inv(self._grade_affine(base))
+            except Exception:
+                return
+            m12 = tuple(float(v) for v in np.concatenate([d[:3, :3], d[:3, 3:4] * 255.0], axis=1).reshape(-1))
+            live = {"m12": m12, "bloom": max(0.0, now["bloom"] - base.get("bloom", 0.0))}
+        if live == getattr(self, "_live_grade", None):
+            return
+        self._live_grade = live
+        if not self.compare_ab_mode:
+            self._submit_fast(margin=0)
+            self._schedule_fine(180)
+
+    def _on_grade_change(self, *_a):
+        if getattr(self, "_grade_job", None) is None:
+            self._grade_job = self.after(16, self._update_live_grade)
+
+    @staticmethod
+    def _apply_live_grade(img, live, display_h):
+        if not live:
+            return img
+        if any(abs(v - (1.0 if i in (0, 5, 10) else 0.0)) > 1e-4 for i, v in enumerate(live["m12"])):
+            img = img.convert("RGB", live["m12"])
+        b = live.get("bloom", 0.0)
+        if b > 0.01:
+            from PIL import ImageChops
+            px = max(0.35, display_h / 1440.0)
+            glow = Image.blend(img.filter(ImageFilter.GaussianBlur(6 * px)),
+                               img.filter(ImageFilter.GaussianBlur(22 * px)), 0.5)
+            img = Image.blend(img, ImageChops.screen(img, glow), min(1.0, 0.6 * b))
+        return img
+
     def _fine_async(self):
         """Quality pass after motion stops: resampled in a worker thread, swapped in if the view
         has not moved meanwhile. The UI thread only pastes the result."""
@@ -2120,7 +2293,8 @@ class Studio2026GUI(tk.Tk):
                     or self.variations or self.compare_ab_mode or self.is_busy):
                 return
             now = self._tile_plan(self._preview_pil, False, None)
-            if now is None or any(abs(now[k] - plan[k]) > 0.5 for k in ("ix0", "iy0", "dw")):
+            if now is None or any(abs(now[k] - plan[k]) > 0.5 for k in ("ix0", "iy0", "dw")) \
+                    or now["live"] != plan["live"]:
                 return
             self._fine_seq = seq
             try:
@@ -2287,7 +2461,10 @@ class Studio2026GUI(tk.Tk):
                        width=w - 60, justify="center")
 
     # ================================================================== preview: interaction
-    def _set_preview(self, source, pil_img=None, fit=None, vec=None):
+    def _set_preview(self, source, pil_img=None, fit=None, vec=None, grade=None):
+        self._render_grade = dict(grade) if grade else self._grade_now()
+        self._live_grade = None
+        self.after(50, self._update_live_grade)
         if vec is None and source and source.endswith(".png"):
             guess = source[:-4] + ".svg"
             vec = guess if os.path.exists(guess) else None
@@ -2341,13 +2518,13 @@ class Studio2026GUI(tk.Tk):
             cv.itemconfigure(item[0], image=img)
         animate(self, "reveal", 420, step, ease=ease_in_out)
 
-    def _load_preview_async(self, source, vec=None):
+    def _load_preview_async(self, source, vec=None, grade=None):
         def work():
             try:
                 img = self._decode_preview(source) if source.endswith(".png") else self._source_pil(source, None)
             except Exception:
                 img = None
-            self._post(lambda: self._set_preview(source, img, vec=vec))
+            self._post(lambda: self._set_preview(source, img, vec=vec, grade=grade))
         threading.Thread(target=work, daemon=True).start()
 
     def _exit_variations(self, redraw=True):
@@ -2364,9 +2541,10 @@ class Studio2026GUI(tk.Tk):
         self._var_rects = []
         self._log(f"[VAR] seed #{seed}")
         self._shown_rgba = None
-        self._set_preview(path, img)
+        g = getattr(self, "_var_grade", None)
+        self._set_preview(path, img, grade=g)
         self._add_history_thumb(self.selected_engine, self.selected_palette, seed, path, img,
-                                vec=getattr(self, "_current_vec", None))
+                                vec=getattr(self, "_current_vec", None), grade=g)
 
     def _toggle_compare_ab(self):
         self.compare_ab_mode = not self.compare_ab_mode

@@ -195,3 +195,49 @@ def copy_png_to_clipboard(png_path: str):
         return
     raise RuntimeError("Neither wl-copy nor xclip is installed.")
 
+
+
+# ----------------------------------------------------------------------------- recipe inside PNG
+PNG_RECIPE_KEY = "vectorwallgen"
+
+
+def write_png_preset(png_path, data):
+    """Store the generation recipe as a tEXt chunk just before IEND (no re-encode, ~instant)."""
+    import json
+    import struct
+    import zlib
+    payload = PNG_RECIPE_KEY.encode("latin-1") + b"\x00" + json.dumps(data, ensure_ascii=True,
+                                                                     separators=(",", ":")).encode("ascii")
+    chunk = struct.pack(">I", len(payload)) + b"tEXt" + payload
+    chunk += struct.pack(">I", zlib.crc32(b"tEXt" + payload) & 0xFFFFFFFF)
+    with open(png_path, "r+b") as fh:
+        fh.seek(-12, os.SEEK_END)
+        tail = fh.read(12)
+        if tail[4:8] != b"IEND":
+            raise ValueError("not a PNG with a trailing IEND chunk")
+        fh.seek(-12, os.SEEK_END)
+        fh.write(chunk + tail)
+
+
+def read_png_preset(png_path):
+    """Return the recipe dict stored by write_png_preset, or None (reads only the file tail)."""
+    import json
+    import struct
+    marker = b"tEXt" + PNG_RECIPE_KEY.encode("latin-1") + b"\x00"
+    with open(png_path, "rb") as fh:
+        if fh.read(8) != b"\x89PNG\r\n\x1a\n":
+            return None
+        fh.seek(0, os.SEEK_END)
+        size = fh.tell()
+        fh.seek(max(0, size - 262144))
+        tail = fh.read()
+    i = tail.rfind(marker)
+    if i < 4:
+        return None
+    length = struct.unpack(">I", tail[i - 4:i])[0]
+    raw = tail[i + 4 + len(PNG_RECIPE_KEY) + 1:i + 4 + length]
+    try:
+        data = json.loads(raw.decode("latin-1"))
+    except ValueError:
+        return None
+    return data if isinstance(data, dict) else None
