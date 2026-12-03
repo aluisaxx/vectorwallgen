@@ -26,7 +26,8 @@ APP_ID = os.environ.get("FLATPAK_ID", "io.github.aluisaxx.VectorWallGen")
 
 # Desktop tools that must run on the host. rsvg-convert, ffmpeg and python stay inside.
 HOST_TOOLS = ("gsettings", "qdbus", "qdbus6", "kscreen-doctor", "hyprctl", "swaymsg", "swww", "swaybg",
-              "feh", "xrandr", "mpvpaper", "xwinwrap", "mpv", "wl-copy", "xclip", "systemctl", "pkill")
+              "feh", "xrandr", "mpvpaper", "xwinwrap", "mpv", "wl-copy", "xclip", "systemctl", "pkill",
+              "parec", "pw-record")
 # Session variables the host tools need; flatpak-spawn does not pass the environment on its own.
 _PASS_ENV = ("WAYLAND_DISPLAY", "DISPLAY", "XDG_CURRENT_DESKTOP", "XDG_SESSION_TYPE", "XDG_RUNTIME_DIR",
              "HYPRLAND_INSTANCE_SIGNATURE", "SWAYSOCK", "DBUS_SESSION_BUS_ADDRESS", "XAUTHORITY")

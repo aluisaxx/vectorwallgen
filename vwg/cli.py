@@ -216,7 +216,7 @@ def run_cli_mode(args):
                                log=lambda m: print(f"  {m}"))
         if res["ok"]:
             print(f"  [LIVE] {video}  ({res['frames']} frames, {res['secs']:.0f} s)")
-            play = start_live_wallpaper(video, poster=res["poster"])
+            play = start_live_wallpaper(video, poster=res["poster"], audio=getattr(args, "live_audio", False))
             print(("  [DESK] " if play["ok"] else "  [WARN] ") + play["message"])
             if play["ok"]:
                 return

@@ -465,6 +465,11 @@ def stop_live_wallpaper(keep_autostart=False):
     """Stop the player this module started. Returns True if something was stopped."""
     st = _read_state()
     stopped = False
+    if st.get("audio_pid") and _alive(st["audio_pid"]):
+        try:
+            os.kill(int(st["audio_pid"]), signal.SIGTERM)
+        except OSError:
+            pass
     if st.get("pid") and _alive(st["pid"]):
         try:
             os.killpg(int(st["pid"]), signal.SIGTERM)
@@ -488,8 +493,11 @@ def stop_live_wallpaper(keep_autostart=False):
     return stopped
 
 
-def start_live_wallpaper(video, poster=None, autostart=True):
-    """Play ``video`` as the desktop background. Returns {"ok", "backend", "message"}."""
+def start_live_wallpaper(video, poster=None, autostart=True, audio=False):
+    """Play ``video`` as the desktop background. Returns {"ok", "backend", "message"}.
+
+    With ``audio`` (mpvpaper / xwinwrap only) the loop reacts to the music the computer plays.
+    """
     video = os.path.abspath(video)
     if not os.path.exists(video):
         return {"ok": False, "backend": None, "message": f"video not found: {video}"}
@@ -501,12 +509,22 @@ def start_live_wallpaper(video, poster=None, autostart=True):
         pass
     backend = pick_backend()
     cmd = None
+    ipc = None
+    if audio and backend in ("mpvpaper", "xwinwrap"):
+        from .audioreact import available as _audio_ok, socket_path
+        if _audio_ok():
+            ipc = socket_path()
+            try:
+                os.remove(ipc)
+            except OSError:
+                pass
     if backend == "mpvpaper":
-        cmd = ["mpvpaper", "-o", "no-audio loop panscan=1.0 hwdec=auto", "ALL", video]
+        opts = "no-audio loop panscan=1.0 hwdec=auto" + (f" input-ipc-server={ipc}" if ipc else "")
+        cmd = ["mpvpaper", "-o", opts, "ALL", video]
     elif backend == "xwinwrap":
         cmd = ["xwinwrap", "-g", _screen_geometry(), "-ni", "-s", "-nf", "-b", "-un", "-ov", "-fdt", "-argb",
                "--", "mpv", "-wid", "WID", "--loop", "--no-audio", "--no-osc", "--no-osd-bar", "--no-input-default-bindings",
-               "--panscan=1.0", "--hwdec=auto", "--really-quiet", video]
+               "--panscan=1.0", "--hwdec=auto", "--really-quiet"] + ([f"--input-ipc-server={ipc}"] if ipc else []) + [video]
     elif backend == "swww":
         gif = os.path.splitext(video)[0] + ".gif"
         if not os.path.exists(gif) or os.path.getmtime(gif) < os.path.getmtime(video):
@@ -536,9 +554,17 @@ def start_live_wallpaper(video, poster=None, autostart=True):
     time.sleep(0.4)
     if proc.poll() is not None:
         return {"ok": False, "backend": backend, "message": f"{backend} exited with code {proc.returncode}"}
-    _save_state({"backend": backend, "pid": proc.pid, "video": video})
-    set_autostart(video if autostart else None)
-    return {"ok": True, "backend": backend, "message": f"{backend} is playing {os.path.basename(video)}"}
+    st = {"backend": backend, "pid": proc.pid, "video": video, "audio": bool(ipc)}
+    note = ""
+    if ipc:
+        from .audioreact import start_reactor
+        st["audio_pid"] = start_reactor()
+        note = ", reacting to music"
+    elif audio:
+        note = " (music reaction needs mpvpaper or xwinwrap + mpv, and parec or pw-record)"
+    _save_state(st)
+    set_autostart(video if autostart else None, audio=bool(ipc))
+    return {"ok": True, "backend": backend, "message": f"{backend} is playing {os.path.basename(video)}{note}"}
 
 
 def _save_state(st):
@@ -547,7 +573,7 @@ def _save_state(st):
         json.dump(st, fh)
 
 
-def set_autostart(video):
+def set_autostart(video, audio=False):
     """Write (or with None remove) an XDG autostart entry that resumes the live wallpaper at login."""
     if not video:
         try:
@@ -558,7 +584,7 @@ def set_autostart(video):
     os.makedirs(os.path.dirname(_AUTOSTART), exist_ok=True)
     with open(_AUTOSTART, "w", encoding="utf-8") as fh:
         fh.write("[Desktop Entry]\nType=Application\nName=VectorWallGen live wallpaper\n"
-                 f"Exec={launch_command()} --live-play \"{video}\"\n"
+                 f"Exec={launch_command()} --live-play \"{video}\"{' --live-audio' if audio else ''}\n"
                  "X-GNOME-Autostart-enabled=true\nNoDisplay=true\n")
 
 

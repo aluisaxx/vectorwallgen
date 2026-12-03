@@ -25,6 +25,16 @@ Procedural 5K/8K vector and live HTML5 wallpaper studio for Linux. Generates cri
   - Optional `systemd --user` hourly timer to automatically rotate wallpapers through the solar cycle (`SOL` → `MIDSOL` → `MIDLUNA` → `LUNA`).
 - **Bilingual Interface (PL / EN):** Instant live language switcher in the GUI and `--lang pl|en` CLI flag, plus Bash/Zsh tab completions and a `man` page.
 
+## What's new in v16.4
+
+- **Faster rendering.** Rasterising no longer gives every translucent shape its own offscreen layer, which made some engines up to 17 times slower than needed: at 4K, `topo_classic` went from 25.6 s to 4.3 s, `mycelium` from 12.3 s to 3.6 s and `astro` from 6.6 s to 0.9 s. `circle_pack` is 2 to 3 times faster with identical output. All 82 engines together render about a third faster.
+- **Three more simulations (82 engines).** `ants`: foraging ants lay pheromones that self-organise into trails between the nest and food. `lightning`: a dielectric breakdown model grows a branching discharge from the cloud to the ground, with a flickering main channel. `growth`: differential line growth folds a closed curve into brain-coral shapes.
+- **Palette from a photo.** **From photo** in the custom palette card (and `--palette-from IMAGE`) takes the background, accent, secondary and ink colours from any picture.
+- **Scenes that follow the time and the weather.** The daily wallpaper can pick the engine, palette and mood for the moment: rain brings erosion and ripples, snow or frost brings crystals, a thunderstorm brings lightning, a clear night brings galaxies, and a clear day brings something of the season, with golden and rose moods around sunrise and sunset. Weather is optional: give a location (Automate page, or `--scene --weather LAT,LON`) and only those coordinates are sent to Open-Meteo. Without it, scenes follow the time of day and the season.
+- **Favourites gallery.** **★** on the preview toolbar (`Ctrl+B`) saves the picture with its full recipe. The new **Gallery** page shows your favourites; click one to go back to it.
+- **Live wallpaper that reacts to music.** With **Live wallpaper reacts to music** (or `--live-audio`), the loop speeds up with loudness and bass kicks brighten the picture. It listens only to what the computer plays, never the microphone. Needs `mpvpaper` or `xwinwrap` + `mpv`, and `parec` or `pw-record`.
+- **Flatpak.** A manifest is in `packaging/flatpak/`. See [Flatpak](#flatpak).
+
 ## What's new in v16.3
 
 - **Live animated wallpaper.** The new **Live** button on the stage (and `--live` on the command line) renders the current scene as a seamless video loop and plays it behind your desktop icons. See [Live animated wallpaper](#live-animated-wallpaper).
@@ -77,16 +87,16 @@ Procedural 5K/8K vector and live HTML5 wallpaper studio for Linux. Generates cri
 
 ## Project Structure
 
-VectorWallGen v16.3 is organized into a modular Python package (`vwg/`) with a lightweight entry point (`ultimatum_studio.py`), making it straightforward to add new generative engines, palettes, or desktop integrations:
+VectorWallGen v16.4 is organized into a modular Python package (`vwg/`) with a lightweight entry point (`ultimatum_studio.py`), making it straightforward to add new generative engines, palettes, or desktop integrations:
 
 ```text
 vectorwallgen/
 ├── ultimatum_studio.py       # Lightweight CLI & GUI entry point
-├── install.sh                # Distribution-aware Linux installer, upgrade sync & XDG/KDE cache refresh (v16.3)
+├── install.sh                # Distribution-aware Linux installer, upgrade sync & XDG/KDE cache refresh (v16.4)
 ├── LICENSE                   # GNU General Public License v3.0
 ├── README.md                 # Project documentation
 └── vwg/
-    ├── __init__.py           # Package metadata and version constants (v16.3)
+    ├── __init__.py           # Package metadata and version constants (v16.4)
     ├── i18n.py               # PL/EN localization dictionaries and translation helpers
     ├── palettes.py           # 24 curated palettes, custom RGB builder, and starter presets
     ├── catalog.py            # Bilingual catalog metadata for all 82 generative engines
@@ -98,6 +108,11 @@ vectorwallgen/
     ├── themepair.py          # Light/dark wallpaper pairs following the system colour scheme
     ├── livewall.py           # Live animated desktop wallpaper: seamless video loops + mpvpaper/swww/xwinwrap players
     ├── engines_v163.py       # v16.3 simulations: hydraulic erosion, phase-field crystal growth, iron filings
+    ├── engines_v164.py       # v16.4 simulations: ant colony, lightning (dielectric breakdown), differential growth
+    ├── photopalette.py       # Palette from a photo (k-means in Lab)
+    ├── scenes.py             # Scenes from the time of day, season and Open-Meteo weather
+    ├── gallery.py            # Favourites gallery (recipe + thumbnail + preview)
+    ├── audioreact.py         # Music-reactive live wallpaper (parec/pw-record -> mpv IPC)
     ├── raster.py             # SVG -> PNG: rsvg-convert, or librsvg in-process through PyGObject
     ├── sandbox.py            # Flatpak support: host tool bridge, wallpaper portal fallback, autostart paths
     ├── system_io.py          # Wayland/X11 wallpaper setters, multi-monitor split, systemd timer & PNG recipes
@@ -161,6 +176,8 @@ python3 ultimatum_studio.py --live-stop
 
 `--live-seconds` (4-60, default 18) and `--live-fps` (6-30, default 15) tune the loop. Videos are capped at 3840 px wide.
 
+**Music reaction.** Turn on **Live wallpaper reacts to music** in the Simulation drive card, or add `--live-audio` to `--live` / `--live-play`. A small background process reads the audio your computer is playing (the monitor of the default output, through `parec` or PipeWire's `pw-record`; never the microphone) and steers mpv over its IPC socket. Loudness speeds the flow up, bass kicks brighten and saturate the picture, and in silence the loop plays at normal speed. It works with the `mpvpaper` and `xwinwrap` + `mpv` players. Nothing is recorded: each 46 ms block of sound is reduced to two numbers.
+
 ## HTML5 Live Wallpaper
 
 Every render also writes `html/<name>.html`: a single self-contained file with the SVG inlined and animated (flowing dashes, pulsing nodes, orbiting bodies, sky rotation, swaying wave layers and a turbulence "breathing" filter on contour lines), plus a clock with day/night phase and a control bar.
@@ -203,4 +220,4 @@ no credits, its fully vibe-coded
 ## Contributors
 
 - **[@aluisaxx](https://github.com/aluisaxx)**: author and maintainer
-- **Claude** (Anthropic): co-developer of v15.0 to v16.3 (simulation engines and driver, colour grading, SOL/LUNA GUI rework, v16.1 interface rewrite, v16.2 preview and recipes, v16.3 live wallpaper, monitor spans and light/dark pairs, bug fixes)
+- **Claude** (Anthropic): co-developer of v15.0 to v16.4 (simulation engines and driver, colour grading, SOL/LUNA GUI rework, v16.1 interface rewrite, v16.2 preview and recipes, v16.3 live wallpaper, monitor spans and light/dark pairs, v16.4 speed-ups, Flatpak, photo palettes, scenes, gallery and music reaction, bug fixes)

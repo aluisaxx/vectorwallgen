@@ -136,6 +136,7 @@ class Studio2026GUI(tk.Tk):
         self.out_var = tk.StringVar(value=os.path.expanduser("~/Pictures/Wallpapers"))
         self.split_var = tk.IntVar(value=1)
         self.sig_var = tk.StringVar(value="")
+        self.live_audio_var = tk.BooleanVar(value=False)  # live wallpaper reacts to music
         self.scene_var = tk.BooleanVar(value=False)    # daily timer: scene follows time, season, weather
         self.weather_loc_var = tk.StringVar(value="")  # "lat, lon" for the weather (optional)
         self.sym_var = tk.StringVar(value="none")
@@ -314,6 +315,7 @@ class Studio2026GUI(tk.Tk):
                 "active_tab": self.active_tab, "ui_theme": self.ui_theme_name,
                 "sim_drive": round(float(self.sim_drive_var.get()), 3),
                 "scene": bool(self.scene_var.get()), "weather_loc": self.weather_loc_var.get(),
+                "live_audio": bool(self.live_audio_var.get()),
             }
             with open(STATE_FILE, "w", encoding="utf-8") as fh:
                 json.dump(state, fh, indent=2)
@@ -345,6 +347,7 @@ class Studio2026GUI(tk.Tk):
                     self.grade_vars[k].set(float(v))
             self.sim_drive_var.set(float(st.get("sim_drive", SIM_DRIVE_DEFAULT)))
             self.scene_var.set(bool(st.get("scene", False)))
+            self.live_audio_var.set(bool(st.get("live_audio", False)))
             self.weather_loc_var.set(str(st.get("weather_loc", "")))
             if st.get("active_tab") in PAGES:
                 self.active_tab = st["active_tab"]
@@ -824,6 +827,9 @@ class Studio2026GUI(tk.Tk):
                                                                                                    padx=(0, 8))
         Button(row, "GIF", variant="outline", height=32, font=F(9),
                command=lambda: self._render_timelapse("gif"), tip=lambda: tr("tip_timelapse")).pack(side="left")
+        tg = Toggle(card, tr("tg_live_audio"), self.live_audio_var)
+        tg.pack(anchor="w", pady=(10, 0))
+        Tooltip(tg, lambda: tr("tip_live_audio"))
 
         card = self._card(page, "card_sym")
         syms = [("none", "sym_none"), ("mirror-x", "sym_mx"), ("mirror-y", "sym_my"), ("quad", "sym_quad"),
@@ -1937,7 +1943,8 @@ class Studio2026GUI(tk.Tk):
         def work():
             res = render_live_loop(job, video, progress=lambda v: self._post(self._set_progress, v),
                                    log=lambda m: self._post(self._log, m))
-            play = start_live_wallpaper(video, poster=res["poster"]) if res["ok"] else None
+            play = start_live_wallpaper(video, poster=res["poster"],
+                                        audio=bool(self.live_audio_var.get())) if res["ok"] else None
             self._post(self._on_live_done, res, play, grade)
         grade = {k: float(job["fx"].get(k, 0.0)) for k in self._GRADE_KEYS}
         threading.Thread(target=work, daemon=True).start()

@@ -3,7 +3,7 @@ set -euo pipefail
 
 APP_ID="vectorwallgen"
 APP_NAME="VectorWallGen"
-APP_VERSION="16.3"
+APP_VERSION="16.4"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 INSTALL_DIR="$HOME/.local/share/$APP_ID"
@@ -169,7 +169,7 @@ _vectorwallgen_complete() {
     COMPREPLY=()
     cur="${COMP_WORDS[COMP_CWORD]}"
     prev="${COMP_WORDS[COMP_CWORD-1]}"
-    opts="--cli --auto-wallpaper --type --mode --symmetry --mood --width --height --seed --out --gpx --split --signature --monitors --pair --pair-stop --no-svg --no-html --live --timelapse --live-play --live-stop --live-seconds --live-fps --lang --check --version --help"
+    opts="--cli --auto-wallpaper --type --mode --symmetry --mood --width --height --seed --out --gpx --split --signature --monitors --pair --pair-stop --no-svg --no-html --live --timelapse --live-play --live-stop --live-seconds --live-fps --live-audio --scene --weather --palette-from --lang --check --version --help"
     engines="map city world astro circuit abyss orbital quantum mycelium gravity chrono seismo cybernet biolume cymatics topo_classic vortex attractor penrose reaction voronoi flowfield boids lsystem bauhaus ukiyoe opart stained maze spirograph plasma ridge phyllotaxis origami caustics diffraction lorenz3d klein3d iso3d dla lenia escher pulsar girih hilbert lensing engraving julia metatron turbine brutalism magnetosphere sonar feynman kepler_orrery lissajous spiro_guilloche moire hyperbolic torus_knot mobius icosahedron celtic_knot astrolabe_pro cyber_circuit smith_chart physarum fluid galaxy aurora truchet circle_pack dunes field_lines ripple retrowave erosion crystal magnetic ants lightning growth"
     palettes="auto all curated all-24 sol midsol midluna luna eclipse blueprint phosphor mars cyberpunk amber arctic volcanic sakura monochrome parchment noir nordic terracotta bauhaus sumie biolume solarized lavender emerald"
     syms="none mirror-x mirror-y quad kaleido-6 kaleido-8 tile-2x2"
@@ -184,7 +184,7 @@ _vectorwallgen_complete() {
         --lang) COMPREPLY=( $(compgen -W "$langs" -- "$cur") ); return 0 ;;
         --split) COMPREPLY=( $(compgen -W "1 2 3" -- "$cur") ); return 0 ;;
         --timelapse) COMPREPLY=( $(compgen -W "mp4 gif" -- "$cur") ); return 0 ;;
-        --out|--gpx|--live-play) COMPREPLY=( $(compgen -f -- "$cur") ); return 0 ;;
+        --out|--gpx|--live-play|--palette-from) COMPREPLY=( $(compgen -f -- "$cur") ); return 0 ;;
     esac
     COMPREPLY=( $(compgen -W "$opts" -- "$cur") )
 }
@@ -218,6 +218,10 @@ _arguments \
   '--live-stop[Stop the live wallpaper]' \
   '--live-seconds[Loop length in seconds]:seconds:' \
   '--live-fps[Loop frame rate]:fps:' \
+  '--live-audio[The live wallpaper reacts to music]' \
+  '--scene[Pick engine, palette and mood from the time, season and weather]' \
+  '--weather[Location for --scene weather]:lat,lon:' \
+  '--palette-from[Build the palette from a photo]:image:_files -g "*.(png|jpg|jpeg|webp)"' \
   '--lang[Language]:lang:(pl en)' \
   '--check[Check environment dependencies]' \
   '--version[Show version]' \
@@ -270,6 +274,18 @@ Play an existing loop video as the wallpaper.
 .TP
 .BR \-\-live\-stop
 Stop the animated wallpaper.
+.TP
+.BR \-\-live\-audio
+With \-\-live or \-\-live\-play: the loop reacts to the music the computer plays (mpvpaper or xwinwrap + mpv, and parec or pw\-record).
+.TP
+.BR \-\-scene
+With \-\-auto\-wallpaper: pick the engine, palette and mood from the time of day, the season and the weather.
+.TP
+.BR \-\-weather " " \fILAT,LON\fR
+Location for \-\-scene weather. Only these coordinates are sent to Open\-Meteo.
+.TP
+.BR \-\-palette\-from " " \fIIMAGE\fR
+Build the palette from a photo.
 .TP
 .BR \-\-check
 Verify installed Python libraries, rsvg-convert, and desktop wallpaper backends.

@@ -90,6 +90,9 @@ def main():
                       help="With --auto-wallpaper: also export the simulation drive flowing from 0 to its value")
     live.add_argument("--live-play", metavar="VIDEO", help="Play an existing loop video as the wallpaper and exit")
     live.add_argument("--live-stop", action="store_true", help="Stop the live wallpaper and exit")
+    live.add_argument("--live-audio", action="store_true",
+                      help="With --live / --live-play: the loop reacts to the music playing (mpvpaper, xwinwrap)")
+    live.add_argument("--live-audio-run", metavar="SOCKET", help=argparse.SUPPRESS)
     parser.add_argument("--palette-name", default="luna",
                         help="Palette used with --html-only (e.g. eclipse, parchment, arctic)")
     parser.add_argument("--lang", choices=i18n.LANG_CHOICES, default=None, help="UI / CLI language")
@@ -126,12 +129,16 @@ def main():
             pass
         return
 
+    if args.live_audio_run:
+        from vwg.audioreact import run as audio_run
+        sys.exit(audio_run(args.live_audio_run))
+
     if args.live_stop or args.live_play:
         from vwg.livewall import stop_live_wallpaper, start_live_wallpaper
         if args.live_stop:
             print("[LIVE] stopped" if stop_live_wallpaper() else "[LIVE] nothing was playing")
             return
-        r = start_live_wallpaper(os.path.expanduser(args.live_play))
+        r = start_live_wallpaper(os.path.expanduser(args.live_play), audio=args.live_audio)
         print(("[LIVE] " if r["ok"] else "[WARN] ") + r["message"], file=sys.stdout if r["ok"] else sys.stderr)
         sys.exit(0 if r["ok"] else 1)
 
