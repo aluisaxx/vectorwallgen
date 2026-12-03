@@ -13,8 +13,10 @@ physical simulation over the canvas and transports the artwork's geometry throug
                falls through the moving potential and the artwork is carried with the tidal flow.
 
 The simulation produces a flow map ``D(x, y)`` sampled on a grid; geometry inside
-``<g id="sim-stage">`` is densified (lines, arcs, curves, rings) and every vertex is moved by
-``D``. HUD and frame stay untouched; text labels ride along without being distorted.
+``<g id="sim-stage">`` is moved by ``D``. Curves are rebuilt from cubic pieces whose tangents are
+carried by the Jacobian of the deformation, so everything bends smoothly (no kinks); in the
+``wave`` mode straight segments stay straight and only their vertices move. HUD and frame stay
+untouched; text labels ride along without being distorted.
 """
 
 import math
@@ -443,13 +445,29 @@ def _mul(m, t):
 
 
 class _Driver:
-    def __init__(self, gw, gh, cell, dx, dy, seg_px):
+    """Moves geometry by a displacement field D(x, y) and keeps it smooth.
+
+    Every moved curve is rebuilt from cubic pieces whose control points are carried by the local
+    Jacobian of the deformation (I + grad D), so tangents stay continuous across pieces: bent
+    lines and ellipses come out as smooth curves, with no kinks or "broken" joins. With ``rigid``
+    (geometric scenes seen through rippling water), straight segments keep their straightness:
+    only their end points ride the simulation.
+    """
+
+    def __init__(self, gw, gh, cell, dx, dy, seg_px, rigid=False):
         self.gw, self.gh, self.cell = gw, gh, cell
         self.dx, self.dy = dx, dy
         self.seg = seg_px
+        self.rigid = rigid
         self.points = 0
+        self.jac = None
+        if HAS_NUMPY:
+            ax, ay = np.asarray(dx, dtype=np.float64), np.asarray(dy, dtype=np.float64)
+            # derivative fields of D (per pixel), sampled on the same grid
+            self.jac = [g.tolist() for g in (np.gradient(ax, cell, axis=1), np.gradient(ax, cell, axis=0),
+                                             np.gradient(ay, cell, axis=1), np.gradient(ay, cell, axis=0))]
 
-    def disp(self, x, y):
+    def _locate(self, x, y):
         fx = x / self.cell
         fy = y / self.cell
         if fx < 0:
@@ -461,20 +479,56 @@ class _Driver:
         elif fy > self.gh - 1.001:
             fy = self.gh - 1.001
         i, j = int(fx), int(fy)
-        tx, ty = fx - i, fy - j
-        r0x, r1x = self.dx[j], self.dx[j + 1]
-        r0y, r1y = self.dy[j], self.dy[j + 1]
-        ax = (r0x[i] * (1 - tx) + r0x[i + 1] * tx) * (1 - ty) + (r1x[i] * (1 - tx) + r1x[i + 1] * tx) * ty
-        ay = (r0y[i] * (1 - tx) + r0y[i + 1] * tx) * (1 - ty) + (r1y[i] * (1 - tx) + r1y[i + 1] * tx) * ty
-        return ax, ay
+        return i, j, fx - i, fy - j
 
-    def move(self, p, m, inv):
-        """Displace a local point p under world matrix m (inv = inverse linear part)."""
+    @staticmethod
+    def _bil(f, i, j, tx, ty):
+        r0, r1 = f[j], f[j + 1]
+        return (r0[i] * (1 - tx) + r0[i + 1] * tx) * (1 - ty) + (r1[i] * (1 - tx) + r1[i + 1] * tx) * ty
+
+    def disp(self, x, y):
+        i, j, tx, ty = self._locate(x, y)
+        return self._bil(self.dx, i, j, tx, ty), self._bil(self.dy, i, j, tx, ty)
+
+    def frame(self, p, m, inv):
+        """New position of local point p, plus the local linear map (2x2) of the deformation."""
         a, b, c, d, e, f = m
         wx, wy = a * p[0] + c * p[1] + e, b * p[0] + d * p[1] + f
-        ux, uy = self.disp(wx, wy)
+        i, j, tx, ty = self._locate(wx, wy)
+        ux, uy = self._bil(self.dx, i, j, tx, ty), self._bil(self.dy, i, j, tx, ty)
         self.points += 1
-        return (p[0] + inv[0] * ux + inv[2] * uy, p[1] + inv[1] * ux + inv[3] * uy)
+        q = (p[0] + inv[0] * ux + inv[2] * uy, p[1] + inv[1] * ux + inv[3] * uy)
+        if self.jac is None:
+            return q, None
+        jxx, jxy, jyx, jyy = (self._bil(g, i, j, tx, ty) for g in self.jac)
+        # world Jacobian I + J, pulled back to local coordinates: inv * (I + J) * M
+        w00, w01, w10, w11 = 1 + jxx, jxy, jyx, 1 + jyy
+        m00, m01, m10, m11 = a, c, b, d
+        t00, t01 = w00 * m00 + w01 * m10, w00 * m01 + w01 * m11
+        t10, t11 = w10 * m00 + w11 * m10, w10 * m01 + w11 * m11
+        i00, i01, i10, i11 = inv[0], inv[2], inv[1], inv[3]
+        L = (i00 * t00 + i01 * t10, i00 * t01 + i01 * t11, i10 * t00 + i11 * t10, i10 * t01 + i11 * t11)
+        return q, L
+
+    def move(self, p, m, inv):
+        return self.frame(p, m, inv)[0]
+
+    @staticmethod
+    def _apply(L, v):
+        return (L[0] * v[0] + L[1] * v[1], L[2] * v[0] + L[3] * v[1])
+
+    def _hermite(self, parts, a, ta, b, tb, m, inv):
+        """Cubic from a to b with (local) end tangents ta, tb, carried through the deformation."""
+        qa, La = self.frame(a, m, inv)
+        qb, Lb = self.frame(b, m, inv)
+        if La is None:
+            ca = (qa[0] + ta[0], qa[1] + ta[1])
+            cb = (qb[0] - tb[0], qb[1] - tb[1])
+        else:
+            va, vb = self._apply(La, ta), self._apply(Lb, tb)
+            ca = (qa[0] + va[0], qa[1] + va[1])
+            cb = (qb[0] - vb[0], qb[1] - vb[1])
+        parts.append("C %.1f,%.1f %.1f,%.1f %.1f,%.1f" % (ca + cb + qb))
 
     def drive_subpaths(self, subs, m):
         a, b, c, d = m[:4]
@@ -486,34 +540,144 @@ class _Driver:
         seg = self.seg / scale
         out = []
         for start, segs, closed in subs:
+            segs = _smooth_runs(start, segs, closed)
             p = start
             parts = ["M %.1f,%.1f" % self.move(p, m, inv)]
             for s in segs:
                 if s[0] == "L":
                     q = s[1]
                     ln = math.hypot(q[0] - p[0], q[1] - p[1])
-                    k = min(48, max(1, int(ln / seg)))
-                    for t in range(1, k + 1):
-                        u = t / k
-                        parts.append("L %.1f,%.1f" % self.move((p[0] + (q[0] - p[0]) * u, p[1] + (q[1] - p[1]) * u), m, inv))
+                    if self.rigid or ln < seg * 0.75:
+                        # straight walls stay straight: only the end point rides the flow
+                        parts.append("L %.1f,%.1f" % self.move(q, m, inv))
+                        p = q
+                        continue
+                    k = min(48, max(1, int(ln / (seg * 1.6))))
+                    tan = ((q[0] - p[0]) / (3 * k), (q[1] - p[1]) / (3 * k))
+                    for t in range(k):
+                        u0, u1 = t / k, (t + 1) / k
+                        pa = (p[0] + (q[0] - p[0]) * u0, p[1] + (q[1] - p[1]) * u0)
+                        pb = (p[0] + (q[0] - p[0]) * u1, p[1] + (q[1] - p[1]) * u1)
+                        self._hermite(parts, pa, tan, pb, tan, m, inv)
                     p = q
                 else:
                     _, c1, c2, q = s
                     ln = (math.hypot(c1[0] - p[0], c1[1] - p[1]) + math.hypot(c2[0] - c1[0], c2[1] - c1[1])
                           + math.hypot(q[0] - c2[0], q[1] - c2[1]))
-                    k = min(24, max(1, int(ln / (seg * 2.5))))
+                    k = min(24, max(1, int(ln / (seg * 3.0))))
                     p0 = p
                     for t in range(k):
-                        # de Casteljau split of [t/k, (t+1)/k]
                         u0, u1 = t / k, (t + 1) / k
-                        sp = _sub_cubic(p0, c1, c2, q, u0, u1)
-                        mp = [self.move(v, m, inv) for v in sp[1:]]
-                        parts.append("C %.1f,%.1f %.1f,%.1f %.1f,%.1f" % (mp[0] + mp[1] + mp[2]))
+                        sa, sb, sc_, sd = _sub_cubic(p0, c1, c2, q, u0, u1)
+                        self._hermite(parts, sa, (sb[0] - sa[0], sb[1] - sa[1]),
+                                      sd, (sd[0] - sc_[0], sd[1] - sc_[1]), m, inv)
                     p = q
             if closed:
                 parts.append("Z")
             out.append(" ".join(parts))
         return " ".join(out)
+
+
+_SMOOTH_MIN, _SMOOTH_MAX = math.radians(0.6), math.radians(38.0)
+
+
+def _smooth_runs(start, segs, closed):
+    """Turn sampled curves (runs of short L steps that turn gently) into Catmull-Rom cubics.
+
+    Engines draw orbits, contours and flow lines as polylines; under a flow map the facets would
+    show as a "broken line". Gentle vertices (0.6 deg to 38 deg of turn, similar step lengths) get
+    smooth tangents; sharp corners and straight walls (no turn) are left exactly as they are.
+    """
+    n = len(segs)
+    if n < 3 or any(sg[0] != "L" for sg in segs):
+        return segs
+    pts = [start] + [sg[1] for sg in segs]
+    ring = closed or math.hypot(pts[0][0] - pts[-1][0], pts[0][1] - pts[-1][1]) < 1e-6
+    if ring and math.hypot(pts[0][0] - pts[-1][0], pts[0][1] - pts[-1][1]) < 1e-6:
+        core = pts[:-1]
+    else:
+        core = pts
+    m = len(core)
+
+    def nb(i, d):
+        j = i + d
+        if ring:
+            return core[j % m]
+        return core[j] if 0 <= j < m else None
+
+    smooth = [False] * len(pts)
+    for i in range(len(pts)):
+        ci = i % m if ring else i
+        if not ring and (ci == 0 or ci == m - 1):
+            continue
+        a, b, c = nb(ci, -1), core[ci], nb(ci, 1)
+        if a is None or c is None:
+            continue
+        l1, l2 = math.hypot(b[0] - a[0], b[1] - a[1]), math.hypot(c[0] - b[0], c[1] - b[1])
+        if l1 < 1e-9 or l2 < 1e-9 or max(l1, l2) > 3.0 * min(l1, l2):
+            continue
+        t = abs(math.atan2((b[0] - a[0]) * (c[1] - b[1]) - (b[1] - a[1]) * (c[0] - b[0]),
+                           (b[0] - a[0]) * (c[0] - b[0]) + (b[1] - a[1]) * (c[1] - b[1])))
+        smooth[i] = _SMOOTH_MIN < t < _SMOOTH_MAX
+    if sum(smooth) < 2:
+        return segs
+
+    def tangent(i, sign):
+        ci = i % m if ring else i
+        a, c = nb(ci, -1), nb(ci, 1)
+        b = core[ci]
+        v = ((c[0] - a[0]) / 6.0, (c[1] - a[1]) / 6.0)
+        # keep the handle no longer than half of the neighbouring step (no overshoot)
+        ref = math.hypot((c if sign > 0 else a)[0] - b[0], (c if sign > 0 else a)[1] - b[1]) * 0.5
+        ln = math.hypot(*v)
+        if ln > ref > 0:
+            v = (v[0] * ref / ln, v[1] * ref / ln)
+        return v
+
+    out = []
+    for k in range(n):
+        p, q = pts[k], pts[k + 1]
+        s0, s1 = smooth[k], smooth[k + 1]
+        if not (s0 or s1):
+            out.append(segs[k])
+            continue
+        lin = ((q[0] - p[0]) / 3.0, (q[1] - p[1]) / 3.0)
+        t0 = tangent(k, 1) if s0 else lin
+        t1 = tangent(k + 1, -1) if s1 else lin
+        out.append(("C", (p[0] + t0[0], p[1] + t0[1]), (q[0] - t1[0], q[1] - t1[1]), q))
+    return out
+
+
+_POLY_RE = re.compile(r'<(polyline|polygon)\b([^>]*?)\bpoints="([^"]*)"([^>]*?)(/?)>')
+
+
+def smooth_polylines(svg):
+    """Redraw sampled curves (polylines that turn gently) as smooth cubic paths.
+
+    Corners and straight runs stay exactly as drawn, so only the faceting goes away.
+    Used for every picture, with or without the simulation drive.
+    """
+    def fix(mt):
+        name, pre, pts_s, post, selfc = mt.groups()
+        v = [float(t) for t in _NUM.findall(pts_s)]
+        if len(v) < 12 or len(v) % 2:
+            return mt.group(0)
+        pts = list(zip(v[0::2], v[1::2]))
+        segs = [("L", q) for q in pts[1:]]
+        closed = name == "polygon"
+        new = _smooth_runs(pts[0], segs, closed)
+        if new is segs:
+            return mt.group(0)
+        d = ["M %.1f,%.1f" % pts[0]]
+        for sg in new:
+            if sg[0] == "L":
+                d.append("L %.1f,%.1f" % sg[1])
+            else:
+                d.append("C %.1f,%.1f %.1f,%.1f %.1f,%.1f" % (sg[1] + sg[2] + sg[3]))
+        if closed:
+            d.append("Z")
+        return '<path%s d="%s"%s%s>' % (pre, " ".join(d), post, selfc)
+    return _POLY_RE.sub(fix, svg)
 
 
 def _bez(p0, p1, p2, p3, t):
@@ -694,7 +858,7 @@ def drive_svg(svg_path: str, engine: str, seed: int, strength: float = 0.6) -> d
         return {"mode": mode, "points": 0, "skipped": True}
     W, H = svg_size(svg)
     flow = simulate_flowmap(W, H, seed, mode, strength * gain)
-    svg, points = drive_svg_text(svg, flow, span=span, size=(W, H))
+    svg, points = drive_svg_text(svg, flow, span=span, size=(W, H), rigid=rigid_for(mode))
     write_svg(svg_path, svg)
     return {"mode": mode, "points": points, "skipped": False}
 
@@ -704,11 +868,17 @@ def svg_size(svg):
     return (float(mw.group(1)), float(mw.group(2))) if mw else (1920.0, 1080.0)
 
 
-def drive_svg_text(svg, flow, span=None, size=None):
+def rigid_for(mode):
+    """Geometric scenes seen through water keep straight lines straight; marbling bends them."""
+    return mode == "wave"
+
+
+def drive_svg_text(svg, flow, span=None, size=None, rigid=False):
     """Move the geometry of ``<g id="sim-stage">`` in ``svg`` by a flow map.
 
     ``flow`` is ``(gw, gh, cell, dx, dy)`` as returned by :func:`simulate_flowmap` (dx/dy may be
-    nested lists or 2D numpy arrays). Returns ``(new_svg, points_moved)``.
+    nested lists or 2D numpy arrays). With ``rigid``, straight segments stay straight.
+    Returns ``(new_svg, points_moved)``.
     """
     if span is None:
         from .postprocess import _find_group
@@ -723,6 +893,6 @@ def drive_svg_text(svg, flow, span=None, size=None):
     sc = min(W, H) / 1080.0
     # densify finer on light scenes, coarser on very heavy ones (keeps files and rsvg fast)
     seg = 9.0 * sc * max(1.0, (len(inner) / 2.5e6) ** 0.5)
-    drv = _Driver(gw, gh, cell, dx, dy, seg)
+    drv = _Driver(gw, gh, cell, dx, dy, seg, rigid=rigid)
     new_inner = _drive_stage(inner, drv, W, H)
     return svg[:span[1]] + new_inner + svg[span[2]:], drv.points

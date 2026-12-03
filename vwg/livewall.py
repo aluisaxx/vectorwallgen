@@ -162,7 +162,9 @@ def _render_frame(task):
             if task["strength"] > 0:
                 from .simdrive import simulate_flowmap, svg_size
                 W, H = svg_size(svg)
-                svg, _n = drive_svg_text(svg, simulate_flowmap(W, H, task["seed"], task["mode"], task["strength"]))
+                from .simdrive import rigid_for
+                svg, _n = drive_svg_text(svg, simulate_flowmap(W, H, task["seed"], task["mode"], task["strength"]),
+                                         rigid=rigid_for(task["mode"]))
             flows = None
         else:
             svg = frame_svg(_WORKER_CACHE["base"], t, task["loop_s"])
@@ -173,7 +175,8 @@ def _render_frame(task):
                 a, b = math.sin(ang), 0.5 * (1.0 - math.cos(ang))
             else:                 # still frame is D1: rotate between two flow states
                 a, b = math.cos(ang), math.sin(ang)
-            svg, _n = drive_svg_text(svg, _mix_flow(flows["f1"], flows["f2"], a, b))
+            svg, _n = drive_svg_text(svg, _mix_flow(flows["f1"], flows["f2"], a, b),
+                                     rigid=flows.get("mode") == "wave")
         frame = os.path.join(task["dir"], f"frame-{i:05d}")
         write_svg(frame + ".svg", svg)
         postprocess_svg_file(frame + ".svg", palette=task["palette"], **task["fx"])
@@ -227,7 +230,7 @@ def render_live_loop(job, out_path, seconds=LIVE_SECONDS, fps=LIVE_FPS, progress
             f2 = simulate_flowmap(W, H, seed + 7919, mode, strength)
             flows_path = os.path.join(tmp, "flows.json")
             with open(flows_path, "w", encoding="utf-8") as fh:
-                json.dump({"native": native, "f1": list(f1), "f2": list(f2)}, fh)
+                json.dump({"native": native, "mode": mode, "f1": list(f1), "f2": list(f2)}, fh)
         say(f"[LIVE] {engine}: {n} frames, {seconds:.0f} s loop at {fps} fps, motion: {mode}")
         tasks = [{"index": i, "t": i / n, "loop_s": seconds, "base": base_path, "flows": flows_path,
                   "dir": tmp, "palette": job["palette"], "fx": fx, "w": job["width"], "h": job["height"]}

@@ -106,7 +106,7 @@ def quick_job(job: dict) -> dict:
     """
     from .engines_3d_pro import get_all_renderers
     from .postprocess import postprocess_svg_file
-    from .simdrive import SIM_DRIVE_DEFAULT, sim_mode_for, simulate_flowmap, drive_svg_text, svg_size
+    from .simdrive import SIM_DRIVE_DEFAULT, sim_mode_for, simulate_flowmap, drive_svg_text, svg_size, rigid_for
     from .composer import write_svg
     from .raster import rasterize
 
@@ -133,7 +133,7 @@ def quick_job(job: dict) -> dict:
                 if len(_FLOW_CACHE) > 24:
                     _FLOW_CACHE.clear()
                 _FLOW_CACHE[key] = flow
-            svg, _n = drive_svg_text(svg, flow)
+            svg, _n = drive_svg_text(svg, flow, rigid=rigid_for(mode))
         write_svg(svg_path, svg)
         postprocess_svg_file(svg_path, palette=job["palette"], **fx)
         rasterize(svg_path, png_path, job["raster_w"], job["raster_h"], timeout=120)

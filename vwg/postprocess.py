@@ -429,6 +429,11 @@ def postprocess_svg_file(svg_path: str, palette: dict = None, **fx):
         svg = _replace_last(svg, "</svg>", '<g id="vwg-overlays">' + "\n".join(overlays_extra) + "</g>\n</svg>")
 
     svg = _flatten_leaf_opacity(svg)
+    try:
+        from .simdrive import smooth_polylines
+        svg = smooth_polylines(svg)
+    except Exception as exc:  # never lose a picture over smoothing
+        print(f"[POSTFX][WARN] curve smoothing skipped: {exc}", file=sys.stderr)
     svg = _sanitize_xml_entities(svg)
     tmp_path = svg_path + ".tmp"
     with open(tmp_path, "w", encoding="utf-8") as fh:
